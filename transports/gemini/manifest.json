@@ -1,0 +1,37 @@
+{
+  "schema": 1,
+  "id": "gemini",
+  "name": "Gemini OAuth / Cloudflare (Beta, independent)",
+  "version": "0.2.0",
+  "type": "transport",
+  "core": "mcp-stdio",
+  "management": 1,
+  "entry": "runner.mjs",
+  "dependencies": [
+    "nodejs"
+  ],
+  "permissions": [
+    "child-process",
+    "outbound-https"
+  ],
+  "capabilities": [
+    "beta-standalone",
+    "oauth-pkce",
+    "named-tunnel",
+    "mcp-discovery"
+  ],
+  "configuration": {
+    "control": {
+      "type": "independent-cli",
+      "sharedManager": false
+    }
+  },
+  "health": [
+    "local-status",
+    "public-tunnel"
+  ],
+  "lifecycle": [
+    "manual-start",
+    "manual-stop"
+  ]
+}
