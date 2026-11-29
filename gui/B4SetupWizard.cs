@@ -123,6 +123,8 @@ public sealed class B4SetupWizard : Window
                 break;
             case 2:
                 explanation.Text = "配置文件工具访问权限及受限授权目录。";
+                if (SelectedAccess == "full" && !state.FullAvailable)
+                    SelectedAccess = "restricted";
                 var choice = Picker(SelectedAccess, ("restricted", "Restricted · 受限访问"),
                     ("full", "Full · 完整文件访问"));
                 if (!state.FullAvailable)

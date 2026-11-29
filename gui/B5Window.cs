@@ -23,6 +23,7 @@ public partial class MainWindow
     private string? stagedInstanceKey;
     private string? lastVerifiedId;
     private bool lastVerifiedOk;
+    private bool verifyingVersion;
     private bool SupportsVersion(string operation) => lifecycleOperations.Contains(operation);
     private void ClearStagedPackage()
     {
@@ -59,7 +60,7 @@ public partial class MainWindow
     private void UpdateVersionActions()
     {
         var selected=VersionList.SelectedItem as RegisteredVersion;
-        var can=versionModel.Fresh && !vm.Busy && vm.CanOperate &&
+        var can=versionModel.Fresh && !verifyingVersion && !vm.Busy && vm.CanOperate &&
             vm.Get("actual","state") is not ("unsafe" or "starting");
         VersionSelectButton.IsEnabled=can && selected is not null &&
             versionModel.CanChoose(selected.Id) && selected.Id!=versionModel.TargetId &&
@@ -119,7 +120,7 @@ public partial class MainWindow
     private void VersionDiagnostics_Click(object sender,RoutedEventArgs e)=>Pages.SelectedIndex=1;
     private async void VersionSelect_Click(object sender,RoutedEventArgs e)
     {
-        if(VersionList.SelectedItem is not RegisteredVersion selected ||
+        if(verifyingVersion || VersionList.SelectedItem is not RegisteredVersion selected ||
            !versionModel.CanChoose(selected.Id) || selected.Id==versionModel.TargetId || !vm.CanOperate ||
            (SupportsVersion("version.activate") && B5Versions.NeedsManagedActivation(selected)))
             return;
@@ -152,7 +153,7 @@ public partial class MainWindow
     }
     private async void VersionRollback_Click(object sender,RoutedEventArgs e)
     {
-        if(!vm.CanOperate || !versionModel.HasDistinctRollback ||
+        if(verifyingVersion || !vm.CanOperate || !versionModel.HasDistinctRollback ||
            (SupportsVersion("version.activate") && versionModel.IsManagedRollback))return;
         var rev=versionModel.Revision;
         var candidate=versionModel.RollbackId;
@@ -279,16 +280,20 @@ public partial class MainWindow
 
     private async void VersionVerify_Click(object sender,RoutedEventArgs e)
     {
-        if(VersionList.SelectedItem is not RegisteredVersion chosen || !SupportsVersion("version.verify"))return;
+        if(verifyingVersion || vm.Busy ||
+            VersionList.SelectedItem is not RegisteredVersion chosen || !SupportsVersion("version.verify"))return;
         var key=versionModel.InstanceKey;
+        var revision=versionModel.Revision;
+        verifyingVersion=true;
         lastVerifiedOk=false;lastVerifiedId=null;
+        VersionVerifiedStatus.Text="正在校验版本文件，请勿同时执行版本操作…";
         UpdateVersionActions();
         try
         {
             var report=await client.RequestAsync("version.verify",new {id=chosen.Id},
                 timeout:TimeSpan.FromSeconds(120));
-            if(closing || versionModel.InstanceKey!=key || VersionList.SelectedItem is not RegisteredVersion current ||
-               current.Id!=chosen.Id)return;
+            if(closing || versionModel.InstanceKey!=key || versionModel.Revision!=revision ||
+               VersionList.SelectedItem is not RegisteredVersion current || current.Id!=chosen.Id)return;
             lastVerifiedId=chosen.Id;
             lastVerifiedOk=GuiState.Value(report,"verified")=="True";
             VersionVerifiedStatus.Text=lastVerifiedOk
@@ -299,11 +304,15 @@ public partial class MainWindow
         {
             VersionVerifiedStatus.Text="版本完整性检查失败，请检查注册表或管理日志。";
         }
-        UpdateVersionActions();
+        finally
+        {
+            verifyingVersion=false;
+            if(!closing)UpdateVersionActions();
+        }
     }
     private async void VersionManagedActivate_Click(object sender,RoutedEventArgs e)
     {
-        if(VersionList.SelectedItem is not RegisteredVersion choice || !lastVerifiedOk ||
+        if(verifyingVersion || VersionList.SelectedItem is not RegisteredVersion choice || !lastVerifiedOk ||
            choice.Id!=lastVerifiedId || !SupportsVersion("version.activate"))return;
         var expected=versionModel.Revision;
         var id=choice.Id;
@@ -326,18 +335,18 @@ public partial class MainWindow
             success=true;
         });
         lastVerifiedOk=false;
+        var failureDetails=success?null:vm.Message;
         await RefreshVersions(true);
         if(success){LoadForm();Pages.SelectedIndex=1;await Inspect(true);}
         else
         {
-            await Read();
             LoadForm();
-            vm.Message="受控升级未完成；请检查实际进程和任务日志，确认自动恢复是否成功。";
+            vm.Message=B5Versions.UpgradeFailureAdvice(failureDetails);
         }
     }
     private async void VersionRemove_Click(object sender,RoutedEventArgs e)
     {
-        if(VersionList.SelectedItem is not RegisteredVersion target || !SupportsVersion("version.remove"))
+        if(verifyingVersion || VersionList.SelectedItem is not RegisteredVersion target || !SupportsVersion("version.remove"))
             return;
         var id=target.Id;
         var rev=versionModel.Revision;
@@ -355,7 +364,7 @@ public partial class MainWindow
     }
     private async void VersionInstall_Click(object sender,RoutedEventArgs e)
     {
-        if(!SupportsVersion("version.install") || stagedPackagePath is null ||
+        if(verifyingVersion || !SupportsVersion("version.install") || stagedPackagePath is null ||
            stagedTrustedSha is null || stagedRevision is null ||
            stagedInstanceKey!=versionModel.InstanceKey ||
            stagedRevision!=versionModel.Revision)return;

@@ -75,9 +75,10 @@ internal static class Program
                 Check(vm.Message != "正在读取实例…",
                     "initial successful refresh replaces loading message");
                 var beforePoll=vm.Get("observedUtc");
-                for(var i=0;i<45 && vm.Get("observedUtc")==beforePoll;i++)await Task.Delay(350);
+                for(var i=0;i<70 && vm.Get("observedUtc")==beforePoll;i++)await Task.Delay(350);
                 Check(vm.Get("observedUtc")!=beforePoll,
                     "automatic status polling refreshes timestamp");
+                Check(!vm.Busy, "background status polling never enters mutation mode");
                 var manualBefore=vm.Get("observedUtc");
                 typeof(MainWindow).GetMethod("Refresh_Click",
                     System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!
@@ -167,6 +168,18 @@ internal static class Program
                 versions.SelectedIndex=0;
                 await Task.Delay(80);
                 Check(verifyButton.IsEnabled, "B5 public version.verify enabled for actual registered P6");
+                var verificationGate=typeof(MainWindow).GetField("verifyingVersion",
+                    System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!;
+                var updateVersionActions=typeof(MainWindow).GetMethod("UpdateVersionActions",
+                    System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!;
+                verificationGate.SetValue(window,true);
+                updateVersionActions.Invoke(window,null);
+                Check(!verifyButton.IsEnabled && !activateButton.IsEnabled &&
+                      !removeButton.IsEnabled && !installButton.IsEnabled,
+                    "B5 version mutation buttons disabled during verification");
+                verificationGate.SetValue(window,false);
+                updateVersionActions.Invoke(window,null);
+                Check(verifyButton.IsEnabled,"B5 version operation controls restored after verification");
                 verifyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 var verifyStatus=(TextBlock)window.FindName("VersionVerifiedStatus")!;
                 for(var i=0;i<80 && !(verifyStatus.Text.Contains("unmanaged") ||
@@ -314,6 +327,27 @@ internal static class Program
                 wizard.Close();
                 Check(vm.CanStop && vm.Get("actual","state")=="running",
                     "cancel/close wizard does not stop or reconfigure engine");
+                var synthetic=System.Text.Json.Nodes.JsonNode.Parse(vm.Snapshot.GetRawText())!;
+                synthetic["fileAccess"]!["target"]!["mode"]="full";
+                using(var syntheticDoc=JsonDocument.Parse(synthetic.ToJsonString()))
+                {
+                    var syntheticState=new GuiState();
+                    syntheticState.Apply(syntheticDoc.RootElement);
+                    var fallbackWizard=new B4SetupWizard(syntheticState)
+                    {
+                        Left=-32000,Top=-32000,ShowInTaskbar=false,ShowActivated=false,
+                        WindowStartupLocation=WindowStartupLocation.Manual
+                    };
+                    fallbackWizard.Show();
+                    var stepButton=(Button)typeof(B4SetupWizard).GetField("next",
+                        System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic)!
+                        .GetValue(fallbackWizard)!;
+                    stepButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    stepButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Check(fallbackWizard.Step==2 && fallbackWizard.SelectedAccess=="restricted",
+                        "wizard repairs unsupported Full target before showing local-dev access choices");
+                    fallbackWizard.Close();
+                }
                 var edit=(TextBox)window.FindName("RootPath")!;
                 var originalRoot=edit.Text;
                 edit.Text="Z:\\definitely-missing-gui-root";

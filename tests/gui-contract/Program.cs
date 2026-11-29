@@ -225,6 +225,10 @@ vm.Apply(state);
 Require(!vm.CanManageHosted && vm.ProxyStatus.Contains("不使用") &&
     vm.CredentialStatus.Contains("不使用"),"B4 local-dev refuses hosted proxy/credential features");
 Console.WriteLine("B4 GUI CONTRACT TESTS PASSED");
+var originalError = "UPGRADE_ROLLED_BACK：目标启动失败";
+var advice = B5Versions.UpgradeFailureAdvice(originalError);
+Require(advice.Contains(originalError) && advice.Contains("确认是否恢复"),
+    "B5 failed upgrade preserves core recovery code and requests actual-state verification");
 // B5: registered versions are obtained only from the shared management API.
 var registry=new B5Versions();
 registry.Apply(versions,state);

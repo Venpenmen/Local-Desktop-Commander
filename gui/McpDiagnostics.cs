@@ -53,7 +53,7 @@ public sealed class McpDiagnostics(string root)
         await child.StandardInput.WriteLineAsync(request);
         child.StandardInput.Close();
 
-        using var deadline = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(20));
+        using var deadline = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(55));
         try { await child.WaitForExitAsync(deadline.Token); }
         catch (OperationCanceledException)
         {

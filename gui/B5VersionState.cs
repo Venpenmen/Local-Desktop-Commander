@@ -54,6 +54,9 @@ public sealed class B5Versions : INotifyPropertyChanged
     public bool IsManagedRollback => RollbackId is not null &&
         entries.Any(x => x.Id == RollbackId && NeedsManagedActivation(x));
     public string InstallationNotice => "已接入公共版本生命周期接口。安装仅接受可信外部 SHA-256 与受控包清单；安全安装不自动启用。完整性与删除需经公共管理核心核验。";
+    public static string UpgradeFailureAdvice(string? detail) =>
+        (string.IsNullOrWhiteSpace(detail) ? "受控升级未完成。" : detail) +
+        " 请查看实际状态及管理事件日志确认是否恢复，勿在状态不明时再次升级。";
     public static bool NeedsManagedActivation(RegisteredVersion item) =>
         item.Status == "installed-verified";
     public bool CanChoose(string? version) =>

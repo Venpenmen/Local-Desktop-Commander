@@ -54,12 +54,14 @@ public partial class MainWindow : Window
         {
             await Refresh(true);
             LoadNetworkForm();
+            // Start polling after the first verified state. Logs are optional and may be slow.
+            timer.Start();
             try { vm.ApplyLogLocations(await client.RequestAsync("logs")); }
             catch { /* logs are a secondary diagnostic, not a startup dependency */ }
-            timer.Start();
         };
         timer.Tick += async (_, _) =>
         {
+            if (closing || vm.Busy) return;
             await Refresh(false);
             if (Pages.SelectedIndex == 3 && logCenter.Follow) await FetchLogsAsync();
             if (Pages.SelectedIndex == 4) await RefreshVersions(false);

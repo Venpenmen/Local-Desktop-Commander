@@ -50,8 +50,8 @@ try {
   await expectedClient.connect(new StdioClientTransport({command:process.execPath,
     args:[engine,'--test-run',...(config.mode==='terminal'?['--terminal']:[])],
     env:{...process.env, CONTROL_PLANE_API_KEY:'',LOCAL_DC_TRANSPORT:'',LOCAL_DC_TUNNEL_TERMINAL:''},
-    stderr:'ignore'}),{timeout:5000});
-  result.expected=await collectToolNames(expectedClient);
+    stderr:'ignore'}),{timeout:12000});
+  result.expected=await collectToolNames(expectedClient,12000);
   result.counts.expected=result.expected.length;
   if(config.mode==='files') result.fileCatalog=result.expected;
   else {
@@ -59,8 +59,8 @@ try {
     await filesClient.connect(new StdioClientTransport({command:process.execPath,
       args:[engine,'--test-run'],
       env:{...process.env,CONTROL_PLANE_API_KEY:'',LOCAL_DC_TRANSPORT:'',LOCAL_DC_TUNNEL_TERMINAL:''},
-      stderr:'ignore'}),{timeout:5000});
-    result.fileCatalog=await collectToolNames(filesClient);
+      stderr:'ignore'}),{timeout:12000});
+    result.fileCatalog=await collectToolNames(filesClient,12000);
   }
   const settings=JSON.parse(await fs.readFile(path.join(workspace,'engine/runtime/proxy-url.json'),'utf8'));
   const url=local(settings.mcp_url);
@@ -82,8 +82,8 @@ try {
        mcp.data.details.tools_list.retained_count:null,
     mcpObservedComplete:mcp.data?.details?.tools_list?.complete===true};
   actualClient=new Client({name:'ldc-gui-diagnostics',version:'1.0'});
-  await actualClient.connect(new StreamableHTTPClientTransport(url),{timeout:5000});
-  result.actual=await collectToolNames(actualClient);
+  await actualClient.connect(new StreamableHTTPClientTransport(url),{timeout:12000});
+  result.actual=await collectToolNames(actualClient,12000);
   result.counts.actual=result.actual.length;
   const difference=compareTools(result.expected,result.actual);
   result.missing=difference.missing;
