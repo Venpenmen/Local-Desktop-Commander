@@ -102,14 +102,18 @@ if ($Action -eq 'Stop') {
 
 $mode = if ($Terminal) { '完整终端模式（21 个工具）' } else { '文件模式（14 个工具）' }
 Write-Host "[STARTING] Local DC P6 · $mode"
-$lock = New-Object System.Threading.Mutex($false, 'Local\LocalDC-v020-tunnel')
+$instancePath = [IO.Path]::GetFullPath($project).TrimEnd([char]92).ToLowerInvariant()
+$hashProvider = [Security.Cryptography.SHA256]::Create()
+try { $instanceHash = ([BitConverter]::ToString($hashProvider.ComputeHash([Text.Encoding]::UTF8.GetBytes($instancePath)))).Replace('-','').Substring(0,16).ToLowerInvariant() }
+finally { $hashProvider.Dispose() }
+$lock = New-Object System.Threading.Mutex($false, ('Local\LDC-tunnel-' + $instanceHash))
 $locked = $false
 $loadedKey = $false
 $oldTerminal = $env:LOCAL_DC_TUNNEL_TERMINAL
 $child = $null
 try {
     try { $locked = $lock.WaitOne(0) } catch [System.Threading.AbandonedMutexException] { $locked = $true }
-    if (!$locked -or @(Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'" | Where-Object { $_.CommandLine -match '(?:^|\s)run(?:\s|$)' -or !$_.CommandLine }).Count) {
+    if (!$locked -or @(Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'" | Where-Object { $_.ExecutablePath -eq $exe }).Count) {
         Write-Host '[BLOCKED] 已有 Local DC 隧道运行，请在准备切换时先从原控制台退出。'
         exit 1
     }
@@ -140,7 +144,7 @@ try {
     $log = Join-Path $runtime 'tunnel.log'
     $tunnelArgs = @('run', '--profile-file', ('"{0}"' -f $profile), '--health.url-file', ('"{0}"' -f $health),
         '--pid.file', ('"{0}"' -f $pidFile), '--log.file', ('"{0}"' -f $log), '--mcp.stdio-send-initialized-notification')
-    $child = Start-Process -FilePath $exe -ArgumentList $tunnelArgs -WorkingDirectory $project -WindowStyle Hidden -PassThru
+    $child = Start-Process -FilePath $exe -ArgumentList $tunnelArgs -WorkingDirectory $project -WindowStyle Hidden -PassThru -RedirectStandardError (Join-Path $runtime 'tunnel-stderr.log') -RedirectStandardOutput (Join-Path $runtime 'tunnel-stdout.log')
     $null = $child.Handle
     if ($loadedKey) {
         Remove-Item Env:CONTROL_PLANE_API_KEY
