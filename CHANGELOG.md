@@ -2,6 +2,8 @@
 
 ## Unreleased — M7
 
+- M7-INT 公共集成候选：定向采纳 v1.0.1 托管 Tunnel 工作区专属互斥锁、执行文件归属限制与独立 stdout/stderr 记录；保留 M7 管理协议及 B5 生命周期，不执行旧发行分支的整体合并。Gemini 原生 Beta 适配器以已提交的模块源码独立保留，官方网页 Full 模式验收另行记录。
+
 - Windows 盘符根兼容，新增独立的受限和完全文件访问模式，并保留 14/21 项工具。
 - B5-CORE 公共候选：新增安全离线版本包注册、固定 manifest 和 SHA-256 完整性复核、非活动版本保护删除、受控升级与失败恢复；local-dev 版本专属 MCP 启动入口与进程身份核验。延续 PowerShell 5.1 JSON stdio v1 及原进程、配置互斥。自动在线下载及正式 OpenAI 跨版本升级尚不在此次候选验收范围。
 - 完成统一管理后端：PowerShell 5.1、JSON stdio 管理协议 v1、共享管理核心、TUI/CLI 管理接口、OpenAI 传输适配及扩展清单契约。
