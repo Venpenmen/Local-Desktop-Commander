@@ -327,9 +327,55 @@ function Show-LdcStatus {
         Write-Host "进程启动 UTC：$([datetime]::new($Observation.Birth, [DateTimeKind]::Utc).ToString('o'))"
         Write-Host "运行日志：$($version.LogFile)"
         Write-Host "当前配置范围：$(Get-LdcConfiguredRoot $version)（修改后重启生效）"
+        Write-Host "下次启动文件权限：$(Get-LdcConfiguredAccess $version)"
+        $effective=Get-LdcEffectiveAccess $Observation
+        Write-Host "当前实际文件权限：$(if($effective){$effective}else{'未观测'})"
     }
 }
 
+function Get-LdcConfiguredAccess {
+    param($Version)
+    $path=Join-Path $Version.Directory 'access-mode.txt'
+    Assert-LdcPlainPath $path
+    if (!(Test-Path -LiteralPath $path -PathType Leaf)) { return 'restricted' }
+    $value=[IO.File]::ReadAllText($path).Trim()
+    if ($value -notin 'restricted','full') { throw '文件权限配置无效：只允许 restricted 或 full。' }
+    return $value
+}
+
+function Get-LdcEffectiveAccess {
+    param($Observation)
+    if ($Observation.State -ne 'running' -or !$Observation.Version) { return }
+    $file=Join-Path (Split-Path -Parent $Observation.Version.PidFile) 'effective-access.json'
+    $record=Read-LdcJson $file
+    if (!$record -or $record.accessMode -notin 'restricted','full' -or $record.pid -notmatch '^[1-9][0-9]*$') { return }
+    $proc=Get-LdcProcess ([int]$record.pid)
+    if (!$proc -or $proc.Name -ne 'node.exe' -or $proc.ParentProcessId -ne $Observation.Pid -or
+        (Get-LdcBirth $proc) -lt $Observation.Birth) { return }
+    $expected=(Join-Path $Observation.Version.Directory 'stdio.mjs').Replace('\','/')
+    $commandLine=([string]$proc.CommandLine).Replace('\','/')
+    if (!$commandLine.Contains($expected) -and !$commandLine.Contains('engine/stdio.mjs')) { return }
+    return [string]$record.accessMode
+}
+
+function Set-LdcAccess {
+    param($Version,[ValidateSet('restricted','full')][string]$Proposed)
+    $active=Get-LdcObservation
+    $pending=Read-LdcJson $script:PendingPath
+    if ($active.State -ne 'stopped' -or (Test-LdcPending $pending)) {
+        throw '请先停止目标实例或等待当前启动结束，然后修改文件权限。'
+    }
+    $old=Get-LdcConfiguredAccess $Version
+    if ($old -eq $Proposed) { Write-Host '权限模式没有变化。'; return $true }
+    if (!(Confirm-LdcAction "将 $($Version.Label) 的文件工具权限从 $old 切换到 $Proposed（重启生效）")) {
+        return $false
+    }
+    $path=Join-Path $Version.Directory 'access-mode.txt'
+    Write-LdcText $path ($Proposed+[Environment]::NewLine)
+    Write-LdcEvent 'access-updated' $Version.Id 'files'
+    Write-Host '权限已保存，下次启动生效；完整终端模式仍具有当前 Windows 用户权限。'
+    return $true
+}
 function Get-LdcConfiguredRoot {
     param($Version)
     if (!$Version.RootConfig) { return $Version.FixedRoot }
@@ -342,7 +388,7 @@ function Invoke-LdcRootProbe {
     param([string]$Validator)
     $node = (Get-Command node -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
     $root = & $node $Validator --check-root 2>$null
-    if ($LASTEXITCODE -ne 0 -or !$root) { throw '授权目录须为已存在的本机绝对目录。盘符根、UNC 和重解析路径不允许。' }
+    if ($LASTEXITCODE -ne 0 -or !$root) { throw '授权目录须为已存在的本机绝对目录或盘符根。UNC 与重解析路径不允许。' }
     return [string]$root
 }
 
@@ -392,6 +438,7 @@ function Assert-LdcLaunchable {
     }
     $null = Get-Command node -CommandType Application
     if ($Version.Validator) {
+        $null = Get-LdcConfiguredAccess $Version
         Assert-LdcPlainPath $Version.Validator
         Assert-LdcPlainPath $Version.RootConfig
         $null = Invoke-LdcRootProbe $Version.Validator
@@ -467,8 +514,11 @@ function Invoke-LdcWorker {
 }
 
 function Wait-LdcLauncherSlot {
-    if (!$script:Registry.launchMutex) { return }
-    $mutex = New-Object Threading.Mutex($false, [string]$script:Registry.launchMutex)
+    # Instance mutex is derived from the installation root, not legacy shared registry names.
+    $instancePath=[IO.Path]::GetFullPath($script:Project).TrimEnd([char]92).ToLowerInvariant()
+    $hashProvider=[Security.Cryptography.SHA256]::Create()
+    try { $instanceHash=([BitConverter]::ToString($hashProvider.ComputeHash([Text.Encoding]::UTF8.GetBytes($instancePath)))).Replace('-','').Substring(0,16).ToLowerInvariant() } finally { $hashProvider.Dispose() }
+    $mutex = New-Object Threading.Mutex($false, ('Local\LDC-tunnel-' + $instanceHash))
     $ready = $false
     try {
         try { $ready = $mutex.WaitOne(6000) } catch [Threading.AbandonedMutexException] { $ready = $true }
@@ -707,11 +757,22 @@ function Invoke-LdcMenuChoice {
                 }
                 '6' {
                     $v = $script:Versions[(Get-LdcSelection).target.version]
-                    Write-Host "$($v.Label) 配置的文件授权目录：$(Get-LdcConfiguredRoot $v)"
-                    if ($v.RootConfig) {
-                        $path = Read-Host '输入新的本机目录（Enter 保持）'
-                        if ($path) { $null = Invoke-LdcLocked { Set-LdcRoot $v $path } }
-                    } else { Write-Host '此版本使用固定授权目录。' }
+                    Write-Host "=== $($v.Label) 文件访问权限 ==="
+                    Write-Host "下次启动：$(Get-LdcConfiguredAccess $v)"
+                    Write-Host "受限目录：$(Get-LdcConfiguredRoot $v)"
+                    Write-Host '1 Restricted（有限）  2 Full（所有受支持的本地盘符）  3 修改受限目录  0 返回'
+                    $choice=Read-Host '选择'
+                    switch ($choice) {
+                        '1' { $null=Invoke-LdcLocked { Set-LdcAccess $v 'restricted' } }
+                        '2' { $null=Invoke-LdcLocked { Set-LdcAccess $v 'full' } }
+                        '3' {
+                            if (!$v.RootConfig) { Write-Host '此版本使用固定授权目录。' }
+                            else {
+                                $path=Read-Host '输入本机绝对目录或盘符根（Enter 保持）'
+                                if ($path) { $null=Invoke-LdcLocked { Set-LdcRoot $v $path } }
+                            }
+                        }
+                    }
                 }
                 '7' { Show-LdcStatus (Get-LdcObservation -IncludeHealth) -Detail }
                 '8' { Show-LdcLogs }
@@ -731,7 +792,7 @@ function Show-LdcLegacyMenu {
         Write-Host '=== Local DC 管理控制台 ==='
         Show-LdcStatus (Get-LdcObservation -IncludeHealth)
         Write-Host '1 启动服务          2 停止服务          3 重启服务'
-        Write-Host '4 切换运行模式      5 切换运行版本      6 查看与设置授权目录'
+        Write-Host '4 切换运行模式      5 切换运行版本      6 文件访问权限'
         Write-Host '7 详细运行状态      8 查看运行日志      9 回滚至上一可用版本'
         Write-Host '10 退出控制台'
         Write-Host '11 网络与代理设置   12 保存或更换密钥   13 清除已保存密钥   14 网络连接诊断'
@@ -769,11 +830,22 @@ function Show-LdcLegacyMenu {
                 }
                 '6' {
                     $v = $script:Versions[(Get-LdcSelection).target.version]
-                    Write-Host "$($v.Label) 配置的文件授权目录：$(Get-LdcConfiguredRoot $v)"
-                    if ($v.RootConfig) {
-                        $path = Read-Host '输入新的本机目录（Enter 保持）'
-                        if ($path) { $null = Invoke-LdcLocked { Set-LdcRoot $v $path } }
-                    } else { Write-Host '此版本使用固定授权目录。' }
+                    Write-Host "=== $($v.Label) 文件访问权限 ==="
+                    Write-Host "下次启动：$(Get-LdcConfiguredAccess $v)"
+                    Write-Host "受限目录：$(Get-LdcConfiguredRoot $v)"
+                    Write-Host '1 Restricted（有限）  2 Full（所有受支持的本地盘符）  3 修改受限目录  0 返回'
+                    $choice=Read-Host '选择'
+                    switch ($choice) {
+                        '1' { $null=Invoke-LdcLocked { Set-LdcAccess $v 'restricted' } }
+                        '2' { $null=Invoke-LdcLocked { Set-LdcAccess $v 'full' } }
+                        '3' {
+                            if (!$v.RootConfig) { Write-Host '此版本使用固定授权目录。' }
+                            else {
+                                $path=Read-Host '输入本机绝对目录或盘符根（Enter 保持）'
+                                if ($path) { $null=Invoke-LdcLocked { Set-LdcRoot $v $path } }
+                            }
+                        }
+                    }
                 }
                 '7' { Show-LdcStatus (Get-LdcObservation -IncludeHealth) -Detail }
                 '8' { Show-LdcLogs }

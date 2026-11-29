@@ -143,7 +143,7 @@ try {
         try {
             const junction = path.join(fixture, 'root-link');
             await fs.symlink(narrowed, junction, 'junction');
-            for (const invalid of ['', 'relative', 'D:\\', narrowed + '\n' + fixture, junction]) {
+            for (const invalid of ['', 'relative', 'D:relative', narrowed + '\n' + fixture, junction]) {
                 await fs.writeFile(configFile, invalid);
                 assert.throws(probe);
             }

@@ -11,7 +11,7 @@
     "versions":  [
                      {
                          "id":  "p6",
-                         "label":  "Local DC v1.0.0",
+                         "label":  "Local DC v1.0.1",
                          "status":  "本地正式版；公开发布待完成",
                          "directory":  "engine",
                          "launcher":  "LocalDC.ps1",
@@ -25,5 +25,5 @@
                          "terminalTools":  21
                      }
                  ],
-    "launchMutex":  "Local\\LocalDC-v020-tunnel"
+    "launchMutex":  "Local\\LDC-tunnel-release-v101"
 }
