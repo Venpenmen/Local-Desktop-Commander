@@ -36,3 +36,17 @@ C5-U 已在 Gemini 独立分支中增加 TunnelManager。原 ngrok 域名和本�
 - ngrok：原 C5 适配器保留且经过回归；需账户提供固定免费域名与本人本地输入 authtoken 方可公网验收。
 
 配置切换需要停止实例；当发行地址变化时需明确 RESET，CLI 还要求 revision 及 riskAcknowledged。Restricted/Full、14/21 工具、旧 OAuth 安全边界不因选择公网提供商而变化。Cloudflare Quick 客户端可使用本机 C2 已验证签名的版本，独立运行目录为 test-runtime/gemini-personal/bin/cloudflared.exe，不安装系统服务。
+
+
+## 2026-11-29 战略调整（当前有效）
+C5-L5 本地交付 VERIFIED，官网完整验收 PARTIAL；沿用既有证据，不重复本地/公网回归。GEMINI-GRAD-PLAN.md 定义剩余官网调用 G0 与真实软测作业 G1。G0 待用户免费账户确认、新密钥关联及显式 Full/terminal 授权；G1 待具体作业与隔离目录确认。毕业后按需维护。C6/C7 DEFERRED，保留 COMMON-INTEGRATION.md，不作为毕业门槛。公共 ROADMAP.md 由主线维护，不修改。NEXT_ACTION: G0.1 新密钥关联、官网14工具发现及实际读取。
+
+## 2026-11-29 最新战略调整（覆盖此前毕业条件）
+ChatGPT 原生 Free 基础工程能力已由主线实证；用户已订阅 Google AI Pro。Gemini 网页端定位 BETA / MAINTENANCE ONLY（四模式结项后生效）。
+G0 仅要求官方网页真实四模式基础验收：Restricted/Files 14 已有有效证据；Restricted/Terminal 21 已有发现、实际命令及边界证据，必要文件写入按缺项补验；Full/Files 14 与 Full/Terminal 21 官网实际调用 PENDING。每模式发现对应工具集、代表性读写及必要文件操作、授权根边界或独立根外夹具访问；终端模式实际命令及返回核验。确认模式切换和实例隔离。取消逐项调用21工具的强制门槛；复用 OAuth、Named Tunnel、恢复及54/54、6/6、40/40有效回归，不重复整套测试。新密钥重新关联仍须完成；Full/Terminal 须显式授权，终端不是 OS 沙箱。
+G1 综合工程毕业考试：TRANSFERRED TO ANTIGRAVITY；免费账户专项考试不再是结项门槛。G2：四模式通过后进入 BETA / MAINTENANCE ONLY。C6/C7 DEFERRED，GUI 标记 Beta，不阻塞主线发行。保留适配器、OAuth、Named Tunnel、权限、独立实例及接口；实际需求、平台变化或明确缺陷才恢复，入口为本工作区 AGENTS/STATE/TASKS 与 GEMINI-GRAD-PLAN.md。
+最新接管实测：历史 PID 56448 不存在，18767 无监听，OAuth 本地元数据无法连接；实例未运行。HEAD c35ff8f1c7fe7a41e175f3b60100e899d525cbb8。NEXT_ACTION: 恢复已有独立实例（不重建隧道），用户本机查看新密钥并更新官网、一次预授权、新对话；补齐四模式缺项后恢复 Restricted/Files、归档结项。不得修改公共路线图或其他工作区。
+
+## GEMINI-GRAD 当前状态
+
+Gemini 官网四模式基本能力已验收。日常保留 Restricted / Files（14 项）。切换模式后检查白名单是否完整，再重新关联现有应用并开新对话。终端命令以当前 Windows 用户权限执行。[验收及恢复入口](GEMINI-GRAD-PLAN.md)

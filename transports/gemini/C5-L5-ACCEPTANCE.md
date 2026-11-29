@@ -36,3 +36,25 @@
 **范围外待办（不宣称完成）：** 官网 Full / Files 与 Full / Terminal 真实工具调用、同一官网对话静默刷新及服务重启后恢复、Client Secret 安全轮换后的官网重新关联、跨全局代理模式/日新节点切换/真实断网/整机重启。前三项需 Gemini 官网用户交互，后四种网络/系统干预留维护窗口；独立本地与先前真实公网 SDK 已有对应回归，不阻塞 C5 本地交付，**C5 官网全矩阵仍为 PARTIAL**。
 
 Git 交付只包含本文件与小范围交接/变更日志；不包含 `test-runtime`、DPAPI 文件、Token、客户端密钥。
+
+## 2026-11-29 战略调整（当前有效）
+C5-L5 本地交付 VERIFIED，官网完整验收 PARTIAL；沿用既有证据，不重复本地/公网回归。GEMINI-GRAD-PLAN.md 定义剩余官网调用 G0 与真实软测作业 G1。G0 待用户免费账户确认、新密钥关联及显式 Full/terminal 授权；G1 待具体作业与隔离目录确认。毕业后按需维护。C6/C7 DEFERRED，保留 COMMON-INTEGRATION.md，不作为毕业门槛。公共 ROADMAP.md 由主线维护，不修改。NEXT_ACTION: G0.1 新密钥关联、官网14工具发现及实际读取。
+
+## 2026-11-29 最新战略调整（覆盖此前毕业条件）
+ChatGPT 原生 Free 基础工程能力已由主线实证；用户已订阅 Google AI Pro。Gemini 网页端定位 BETA / MAINTENANCE ONLY（四模式结项后生效）。
+G0 仅要求官方网页真实四模式基础验收：Restricted/Files 14 已有有效证据；Restricted/Terminal 21 已有发现、实际命令及边界证据，必要文件写入按缺项补验；Full/Files 14 与 Full/Terminal 21 官网实际调用 PENDING。每模式发现对应工具集、代表性读写及必要文件操作、授权根边界或独立根外夹具访问；终端模式实际命令及返回核验。确认模式切换和实例隔离。取消逐项调用21工具的强制门槛；复用 OAuth、Named Tunnel、恢复及54/54、6/6、40/40有效回归，不重复整套测试。新密钥重新关联仍须完成；Full/Terminal 须显式授权，终端不是 OS 沙箱。
+G1 综合工程毕业考试：TRANSFERRED TO ANTIGRAVITY；免费账户专项考试不再是结项门槛。G2：四模式通过后进入 BETA / MAINTENANCE ONLY。C6/C7 DEFERRED，GUI 标记 Beta，不阻塞主线发行。保留适配器、OAuth、Named Tunnel、权限、独立实例及接口；实际需求、平台变化或明确缺陷才恢复，入口为本工作区 AGENTS/STATE/TASKS 与 GEMINI-GRAD-PLAN.md。
+最新接管实测：历史 PID 56448 不存在，18767 无监听，OAuth 本地元数据无法连接；实例未运行。HEAD c35ff8f1c7fe7a41e175f3b60100e899d525cbb8。NEXT_ACTION: 恢复已有独立实例（不重建隧道），用户本机查看新密钥并更新官网、一次预授权、新对话；补齐四模式缺项后恢复 Restricted/Files、归档结项。不得修改公共路线图或其他工作区。
+
+## 2026-11-29 GEMINI-GRAD 最终官网验收
+
+| 模式 | 工具 | 实际结果 | 本地证据（Git 忽略目录 test-runtime） |
+| --- | ---: | --- | --- |
+| Restricted / Files | 14 | VERIFIED。新凭据重新关联并实读；最终恢复后根内读取成功，根外读取拒绝，无终端工具。 | gemini-grad-restricted-files.json、gemini-grad-default-restored.json |
+| Restricted / Terminal | 21 | VERIFIED。写入、两次读取、局部追加及 PowerShell 实际执行，PID 58104 正常结束。 | gemini-grad-restricted-terminal.json |
+| Full / Files | 14 | VERIFIED。根外夹具读取、创建、编辑、重命名及最终回读，无终端工具。 | gemini-grad-full-files.json |
+| Full / Terminal | 21 | VERIFIED。根外读取、写入、MCP 回读及终端回读一致；PID 56176、56160 正常结束。 | gemini-grad-full-terminal.json |
+
+网页为已登录的 Google AI Pro 会话，使用 Hydrogen。服务器工具清单及受认证的 tools/list 与实际调用交叉核验。Restricted / Terminal 回答正文一处误写 18，但同一回答列出 21 个名称，应用清单和服务器均为 21。模式切换须显式设置完整工具白名单，本次通过现有管理配置修正只开放 read_file 的临时配置。权限版本改变后重新关联现有应用并开启新对话。所有操作许可选择单次授权。
+
+最终 Gemini 实例恢复 Restricted / Files，14 项，Named Tunnel ready。正式 ChatGPT 隧道 PID 4256 的 healthz/readyz 均为 HTTP 200，核验仅用回环健康端点。专用文件夹具已清理，保留脱敏日志和机器可读结果。终端遵循 Windows 用户权限。此记录覆盖前文的待验收状态。
