@@ -55,7 +55,7 @@ function Read-LdcVersionPackage([string]$PackagePath,[string]$ExpectedSha256) {
                     [long]$entry.Length -gt [long]$entry.CompressedLength * 1500L)) { throw 'INVALID_PACKAGE' }
                 if ($normalized -ceq 'ldc-package.json') { $manifestEntry = $entry }
             }
-            if (!$manifestEntry -or $manifestEntry.Length -gt 16384 -or $manifestEntry.Length -lt 10) { throw 'INVALID_PACKAGE' }
+            if (!$manifestEntry -or $manifestEntry.Length -gt 65536 -or $manifestEntry.Length -lt 10) { throw 'INVALID_PACKAGE' }
             $reader = New-Object IO.StreamReader($manifestEntry.Open(),[Text.Encoding]::UTF8)
             try { $raw = $reader.ReadToEnd() } finally { $reader.Dispose() }
             try { $manifest = $raw | ConvertFrom-Json -ErrorAction Stop } catch { throw 'INVALID_PACKAGE' }
