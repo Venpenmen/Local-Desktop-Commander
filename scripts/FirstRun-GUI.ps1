@@ -61,9 +61,59 @@ if(!(Test-Path -LiteralPath $deps -PathType Leaf)) {
     if($child.ExitCode -ne 0 -or !(Test-Path -LiteralPath $deps -PathType Leaf)) { throw ('RUNTIME_INSTALL_FAILED: see '+$errorLog) }
 }
 if(!$hasProfile) {
-    Write-Output 'First-time setup: configure the authorized directory and your own OpenAI Tunnel ID.'
-    & (Join-Path $root 'scripts/configure.ps1')
-    if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $profile) -or !(Test-Path -LiteralPath $authorized)) { throw 'CONFIGURATION_NOT_COMPLETED' }
+    # Inspect only immediate sibling directories; never scan other drives or recurse.
+    $parent=Split-Path -Parent $root
+    $legacyCandidates=@()
+    foreach($candidate in (Get-ChildItem -LiteralPath $parent -Directory -Force -ErrorAction SilentlyContinue)) {
+        $candidateRoot=[IO.Path]::GetFullPath($candidate.FullName).TrimEnd([char]92)
+        if($candidateRoot -ieq $root) { continue }
+        try {
+            Require-Plain $candidateRoot
+            if((Test-Path -LiteralPath (Join-Path $candidateRoot '.git')) -or
+               (Test-Path -LiteralPath (Join-Path $candidateRoot 'management/instance.local.json'))) { continue }
+            $candidateRegistry=Join-Path $candidateRoot 'management/versions.json'
+            $candidateProfile=Join-Path $candidateRoot 'engine/profile.local.yaml'
+            $candidateAuthorized=Join-Path $candidateRoot 'engine/allowed-root.txt'
+            $candidateTunnel=Join-Path $candidateRoot 'transports/openai/bin/tunnel-client.exe'
+            if(!(Test-Path -LiteralPath $candidateRegistry -PathType Leaf) -or
+               !(Test-Path -LiteralPath $candidateProfile -PathType Leaf) -or
+               !(Test-Path -LiteralPath $candidateAuthorized -PathType Leaf) -or
+               !(Test-Path -LiteralPath $candidateTunnel -PathType Leaf)) { continue }
+            $legacy=Get-Content -LiteralPath $candidateRegistry -Raw -Encoding UTF8|ConvertFrom-Json
+            $p6=@($legacy.versions|Where-Object {$_.id -eq 'p6'})
+            if($legacy.defaults.version -eq 'p6' -and $p6.Count -eq 1 -and $p6[0].label -match 'v1\.0\.[01]') {
+                $legacyCandidates+= $candidateRoot
+            }
+        } catch { continue }
+    }
+    if($legacyCandidates.Count -eq 1) {
+        $legacyRoot=$legacyCandidates[0]
+        Write-Output ('Detected an existing legacy Local DC installation: '+$legacyRoot)
+        $choice=Read-Host 'Migrate its configuration into this new GUI installation? Type Y to migrate; any other key starts a fresh setup'
+        if($choice -ceq 'Y') {
+            $legacyExe=Join-Path $legacyRoot 'transports/openai/bin/tunnel-client.exe'
+            if(@(Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'"|Where-Object ExecutablePath -eq $legacyExe).Count) {
+                throw 'LEGACY_INSTANCE_RUNNING: stop only the old installation, then rerun Setup or use Migrate-LDC-GUI.cmd'
+            }
+            & (Join-Path $root 'scripts/Migrate-LDC-GUI.ps1') -Source $legacyRoot -Destination $root -Accept
+            if(!(Test-Path -LiteralPath $profile -PathType Leaf) -or !(Test-Path -LiteralPath $authorized -PathType Leaf)) {
+                throw 'LEGACY_MIGRATION_INCOMPLETE'
+            }
+            $migratedProfile=[IO.File]::ReadAllText($profile)
+            if($migratedProfile -notmatch '(?m)^\s*tunnel_id:\s*"?tunnel_[A-Za-z0-9_-]{8,100}"?\s*$') { throw 'MIGRATED_TUNNEL_PROFILE_INVALID' }
+            $migratedRoot=[IO.File]::ReadAllText($authorized).Trim()
+            $migratedCanonical=& $node.Source (Join-Path $root 'engine/stdio.mjs') --check-root $migratedRoot
+            if($LASTEXITCODE -ne 0 -or [string]$migratedCanonical -cne $migratedRoot) { throw 'MIGRATED_AUTHORIZED_ROOT_INVALID' }
+            $hasProfile=$true
+        }
+    } elseif($legacyCandidates.Count -gt 1) {
+        Write-Output 'Multiple legacy installations were found beside this directory. No automatic migration was attempted; use Migrate-LDC-GUI.cmd and select the intended source.'
+    }
+    if(!$hasProfile) {
+        Write-Output 'First-time setup: configure the authorized directory and your own OpenAI Tunnel ID.'
+        & (Join-Path $root 'scripts/configure.ps1')
+        if($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $profile) -or !(Test-Path -LiteralPath $authorized)) { throw 'CONFIGURATION_NOT_COMPLETED' }
+    }
 }
 Write-Output 'B7_FIRST_RUN_READY. Open GUI and configure Runtime Key through Runtime Settings > Credentials.'
 if(!$NoGui) {
