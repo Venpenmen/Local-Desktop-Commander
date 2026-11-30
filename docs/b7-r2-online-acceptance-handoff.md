@@ -1,6 +1,6 @@
 # B7.7-R2 联网验收准备与用户操作指南
 
-当前离线候选：`dist/LocalDC-B7-R2-Windows-x64-7d982d4.zip`；SHA256 `E6730E51933F1769FB23BB246F19F5F09B64E80645DF6203A63531C5222C0190`；来源提交 `7d982d49808320d38c853caf2dddb457b02bce11`。**这不是 Stable 版本；不得用于正式替换。**
+当前离线候选：`dist/LocalDC-B7-R2-FINAL-Windows-x64-1db71e9.zip`；SHA256 `82558337FA4181B06BEE11422AE4271488A312886D060CE85FCE590EC2E50DEE`；来源提交 `1db71e9d260464c636cb32b65c80466ced717c63`。**这不是 Stable 版本；不得用于正式替换。**
 
 ## 一、开始前
 
@@ -9,7 +9,7 @@
 - 准备专用授权工作区目录，先从 `Restricted / Files` 开始；不要指向正式工作区。
 - Runtime Key 仅通过 GUI 的 **Runtime Settings → Credentials** 安全隐藏输入入口设置，由本机当前 Windows 用户 DPAPI 保存。**不要**把 Runtime Key 发送到 ChatGPT、命令行、版本库或配置文档，也不要复用正式实例密钥。
 - 当前已经验证的合成 Tunnel ID 只属于隔离测试夹具，**不能用于真实联网**；应重新从原 ZIP 解压新的、未配置的测试部署目录，运行 `Setup-LDC-GUI.cmd`，填写用户创建的专用 Tunnel ID、授权目录、默认模式，再在 GUI 设置 Runtime Key。
-- `B7-R2` ZIP manifest 的 `sourceTreeDirty=true` 仅源于打包时已有未跟踪的本地旧交接文档（见离线验收报告）；若发布规约要求 provenance 严格干净，先另行重新打包并重新核验新 ZIP。
+- 最终冻结候选 ZIP manifest 已实际验证 `sourceTreeDirty=false`；历史旧候选的 `sourceTreeDirty=true` 问题已通过无损归档并从干净工作树重新打包解决。逐文件比对新旧包只有 `B7-RC-MANIFEST.json` 不同，349 个其他文件哈希完全一致，旧包保留供追溯。
 
 ## 二、在线 T09 / T10 / T12
 
