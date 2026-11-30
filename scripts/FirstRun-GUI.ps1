@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 [CmdletBinding()]
-param([switch]$CheckOnly,[switch]$NoGui)
+param([switch]$CheckOnly,[switch]$NoGui,[switch]$PrepareMigration)
 $ErrorActionPreference='Stop'
 $root=[IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot)).TrimEnd([char]92)
 function Require-Plain([string]$path) {
@@ -39,6 +39,7 @@ $authorized=Join-Path $root 'engine/allowed-root.txt';Require-Plain $authorized
 $hasProfile=Test-Path -LiteralPath $profile -PathType Leaf
 $hasRoot=Test-Path -LiteralPath $authorized -PathType Leaf
 if($hasProfile -xor $hasRoot) { throw 'PARTIAL_CONFIGURATION_REFUSED: preserve existing files and repair explicitly; Setup will not overwrite them' }
+if($PrepareMigration -and ($hasProfile -or $hasRoot)) { throw 'MIGRATION_TARGET_ALREADY_CONFIGURED: preserve existing target settings and choose an empty installation' }
 if($hasProfile) {
     $text=[IO.File]::ReadAllText($profile)
     if($text -notmatch '(?m)^\s*tunnel_id:\s*"?tunnel_[A-Za-z0-9_-]{8,100}"?\s*$') { throw 'INVALID_EXISTING_TUNNEL_PROFILE' }
@@ -59,6 +60,10 @@ if(!(Test-Path -LiteralPath $deps -PathType Leaf)) {
     $output=Join-Path $root 'setup-npm-output.log';$errorLog=Join-Path $root 'setup-npm-error.log'
     $child=Start-Process -FilePath $env:ComSpec -ArgumentList '/d','/c','npm.cmd ci --omit=dev --ignore-scripts --no-audit --no-fund' -WorkingDirectory $upstream -PassThru -Wait -WindowStyle Hidden -RedirectStandardOutput $output -RedirectStandardError $errorLog
     if($child.ExitCode -ne 0 -or !(Test-Path -LiteralPath $deps -PathType Leaf)) { throw ('RUNTIME_INSTALL_FAILED: see '+$errorLog) }
+}
+if($PrepareMigration) {
+    Write-Output 'B7_MIGRATION_TARGET_READY. Runtime and empty registry initialized; no Tunnel profile, authorized root or credential was created.'
+    return
 }
 if(!$hasProfile) {
     # Inspect only immediate sibling directories; never scan other drives or recurse.

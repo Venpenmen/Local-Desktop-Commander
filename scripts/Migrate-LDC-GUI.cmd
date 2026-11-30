@@ -26,6 +26,13 @@ if /I not "%CONFIRM%"=="Y" (
   echo Migration cancelled. No files were changed.
   exit /b 2
 )
+echo Preparing the new installation without creating a new Tunnel profile...
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%LDC_ROOT%scripts\FirstRun-GUI.ps1" -PrepareMigration
+if errorlevel 1 (
+  echo The target is not ready for migration. Existing target settings were preserved.
+  pause
+  exit /b 3
+)
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%LDC_ROOT%scripts\Migrate-LDC-GUI.ps1" -Source "%OLD_LDC_PATH%" -Destination "%LDC_DEST%" -Accept
 if errorlevel 1 (
   echo Migration failed. The old installation and existing target configuration were preserved.
