@@ -2,7 +2,7 @@
 
 ## Unreleased — M7
 
-- B7.7 GUI 用户入口优化：Setup 集成运行时预检、锁定依赖安装、直接同级旧版安装识别与迁移询问、授权目录/Tunnel ID/默认工具模式引导及配置保护；configure 使用临时文件和回滚，拒绝覆盖已有或部分配置。Setup 重复运行保留配置且不重复打开 GUI；Start 增加完整配置/依赖预检和同实例 GUI 去重。Migrate 提供交互式源目录及显式确认；在全新解压目录中先自动初始化空版本注册表、工作目录和锁定生产依赖，不要求用户先执行 Setup，也不生成新的 Tunnel profile。迁移前校验旧版 Tunnel 可执行文件和唯一有效 Tunnel ID，拒绝正在运行的源实例；迁移成功后启动 GUI，DPAPI 不可解密时保留其余配置并提示安全重输 Runtime Key。中英文 README 与安装指南统一为 Setup/Migrate/Start/Manager 四入口。
+- B7.7 GUI 用户入口优化：Setup 集成运行时预检、锁定依赖安装、直接同级旧版安装识别与迁移询问、授权目录/Tunnel ID/默认工具模式引导及配置保护；configure 使用临时文件和回滚，拒绝覆盖已有或部分配置。Setup 重复运行保留配置且不重复打开 GUI；Start 增加完整配置/依赖预检和同实例 GUI 去重。Migrate 提供交互式源目录及显式确认；在全新解压目录中先自动初始化空版本注册表、工作目录和锁定生产依赖，不要求用户先执行 Setup，也不生成新的 Tunnel profile。迁移前校验旧版 Tunnel 可执行文件和唯一有效 Tunnel ID，拒绝正在运行的源实例；迁移成功后复用 Start 入口执行完整预检并打开 GUI，DPAPI 不可解密时保留其余配置并提示安全重输 Runtime Key。中英文 README 与安装指南统一为 Setup/Migrate/Start/Manager 四入口。
 
 - B7 GUI 发行候选：增加首次安装、v1.0.0/v1.0.1 配置迁移、可信哈希离线整包更新与故障回滚；RC5 已通过独立安装、更新和本地 GUI E2E。历史两份真实引擎在隔离实例中完成 B5 安装/校验、受控升级、真实 MCP 调用、失败恢复、GUI 激活与反向回滚及受保护版本删除。发行包补齐第三方声明、ripgrep 许可证和安装说明。官方 ChatGPT 托管 L5 与四权限组合仍待独立实测，未宣布 Stable。
 
