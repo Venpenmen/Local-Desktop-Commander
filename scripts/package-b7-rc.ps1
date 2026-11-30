@@ -1,0 +1,80 @@
+#Requires -Version 5.1
+[CmdletBinding()]
+param([switch]$SkipGuiPublish,[ValidatePattern('^[A-Za-z0-9._-]{10,64}$')][string]$CandidateId='LocalDC-B7-RC-Windows-x64')
+$ErrorActionPreference='Stop'
+$project=[IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
+$stage=Join-Path (Join-Path $project 'dist') $CandidateId
+$zip=Join-Path (Join-Path $project 'dist') ($CandidateId+'.zip')
+if((Test-Path -LiteralPath $stage) -or (Test-Path -LiteralPath $zip)){
+    throw 'REFUSE_OVERWRITE_B7_CANDIDATE'
+}
+if(!$SkipGuiPublish){
+    & (Join-Path $PSScriptRoot 'publish-gui.ps1')
+    if(!$?){throw 'GUI_PUBLISH_FAILED'}
+}
+$gui=Join-Path $project 'dist/LocalDC-GUI-win-x64'
+if(!(Test-Path -LiteralPath (Join-Path $gui 'LocalDC.Gui.exe'))){throw 'GUI_BINARY_NOT_PUBLISHED'}
+function Add-File([string]$relative) {
+    $src=Join-Path $project $relative
+    $dst=Join-Path $stage $relative
+    if(!(Test-Path -LiteralPath $src -PathType Leaf)){throw ('MISSING_RELEASE_SOURCE: '+$relative)}
+    $null=[IO.Directory]::CreateDirectory((Split-Path -Parent $dst))
+    [IO.File]::Copy($src,$dst,$false)
+}
+function Add-Directory([string]$relative) {
+    $src=Join-Path $project $relative
+    $dst=Join-Path $stage $relative
+    if(!(Test-Path -LiteralPath $src -PathType Container)){throw ('MISSING_RELEASE_DIRECTORY: '+$relative)}
+    $null=[IO.Directory]::CreateDirectory((Split-Path -Parent $dst))
+    Copy-Item -LiteralPath $src -Destination $dst -Recurse -Force
+}
+$null=[IO.Directory]::CreateDirectory($stage)
+$null=[IO.Directory]::CreateDirectory((Join-Path $stage 'GUI'))
+Copy-Item -Path (Join-Path $gui '*') -Destination (Join-Path $stage 'GUI') -Recurse -Force
+$guiManifest=Join-Path $stage 'GUI/manifest.json'
+$manifest=[IO.File]::ReadAllText($guiManifest)|ConvertFrom-Json
+$manifest.requires='management/LDC-CLI.ps1 in the installation selected by --root'
+[IO.File]::WriteAllText($guiManifest,($manifest|ConvertTo-Json -Depth 8),(New-Object Text.UTF8Encoding($false)))
+foreach($rel in @('engine/LocalDC.ps1','engine/stdio.mjs','engine/upstream/package.json',
+    'engine/upstream/package-lock.json','engine/upstream/LICENSE','engine/ripgrep/bin/rg.exe',
+    'transports/openai/bin/tunnel-client.exe','transports/openai/manifest.json',
+    'transports/openai/profile.example.yaml','transports/openai/LICENSE','transports/openai/NOTICE',
+    'transports/openai/tunnel-client-v0.0.21-windows-amd64-licenses.txt',
+    'management/versions.example.json','scripts/configure.ps1',
+    'scripts/install-runtime.ps1','scripts/FirstRun-GUI.ps1','scripts/Migrate-LDC-GUI.ps1',
+    'scripts/Update-LDC-GUI.ps1',
+    'LICENSE','README.md','README.zh-CN.md','docs/gui-usage.md','docs/version-lifecycle.md')){
+    Add-File $rel
+}
+Add-Directory 'engine/upstream/dist'
+$managerScripts=Get-ChildItem -LiteralPath (Join-Path $project 'management') -Filter '*.ps1' -File
+foreach($script in $managerScripts){Add-File ('management/'+$script.Name)}
+foreach($cmd in @('Setup-LDC-GUI.cmd','Start-LDC-GUI.cmd','LDC-Manager.cmd','Migrate-LDC-GUI.cmd')){
+    $file=Join-Path $PSScriptRoot $cmd
+    [IO.File]::Copy($file,(Join-Path $stage $cmd),$false)
+}
+$head=(& git -C $project rev-parse HEAD).Trim()
+$metadata=[ordered]@{schema=1;status='release-candidate';channel='ChatGPT Stable candidate'
+    originCommit=$head; sourceTreeDirty=(@(& git -C $project status --porcelain).Count -gt 0)
+    GUI='win-x64/self-contained';requiresNode='20+'
+    supportedTransport='openai';gemini='independent Beta / no C6 or C7'
+    firstRun='Setup-LDC-GUI.cmd';manager='LDC-Manager.cmd';guiLauncher='Start-LDC-GUI.cmd'}
+[IO.File]::WriteAllText((Join-Path $stage 'B7-RC-MANIFEST.json'),
+    ($metadata|ConvertTo-Json -Depth 8),(New-Object Text.UTF8Encoding($false)))
+foreach($sensitive in @('engine/profile.local.yaml','engine/allowed-root.txt','engine/access-mode.txt',
+    'engine/runtime','management/runtime','management/versions.json','management/instance.local.json',
+    'engine/upstream/node_modules','test-runtime','.git','credentials')){
+    if(Test-Path -LiteralPath (Join-Path $stage $sensitive)){throw ('PRIVATE_FILE_IN_PACKAGE: '+$sensitive)}
+}
+$all=@(Get-ChildItem -LiteralPath $stage -File -Recurse -Force)
+foreach($file in $all){
+    if($file.Attributes -band [IO.FileAttributes]::ReparsePoint){throw ('REPARSE_IN_PACKAGE: '+$file.FullName)}
+    if($file.Name -match '(?i)(\.dpapi$|\.env$|^token\.json$|^credentials\.json$)'){throw 'SENSITIVE_FILE_NAME'}
+}
+Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -CompressionLevel Optimal
+if(!(Test-Path -LiteralPath $zip -PathType Leaf)){throw 'B7_ARCHIVE_MISSING'}
+$sha=(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
+$sum=Join-Path (Join-Path $project 'dist') ($CandidateId+'-SHA256SUMS.txt')
+[IO.File]::WriteAllText($sum,($sha.ToLowerInvariant()+'  '+(Split-Path $zip -Leaf)+"`n"),(New-Object Text.UTF8Encoding($false)))
+Write-Output ('B7_CANDIDATE_PACKAGE_PASS '+$all.Count+' files')
+Write-Output ('B7_ZIP '+$zip+' '+$sha)
