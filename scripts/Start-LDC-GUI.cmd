@@ -31,5 +31,5 @@ if not exist "%LDC_ROOT%engine\upstream\node_modules\@modelcontextprotocol\sdk\p
   echo Production dependencies are missing. Run Setup-LDC-GUI.cmd to repair this installation.
   exit /b 3
 )
-powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$root=[IO.Path]::GetFullPath($env:LDC_ROOT); $exe=Join-Path $root 'GUI\LocalDC.Gui.exe'; $running=@(Get-CimInstance Win32_Process -Filter 'Name=''LocalDC.Gui.exe''' | Where-Object { $_.ExecutablePath -eq $exe }); if($running.Count){Write-Output 'Local DC GUI is already running for this installation.'; exit 0}; Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList @('--root',$root)"
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "$root=[IO.Path]::GetFullPath($env:LDC_ROOT).TrimEnd([char]92); $exe=Join-Path $root 'GUI\LocalDC.Gui.exe'; $running=@(Get-CimInstance Win32_Process -Filter 'Name=''LocalDC.Gui.exe''' | Where-Object { $_.ExecutablePath -eq $exe }); if($running.Count){Write-Output 'Local DC GUI is already running for this installation.'; exit 0}; Start-Process -FilePath $exe -WorkingDirectory $root -ArgumentList ('--root '+[char]34+$root+[char]34)"
 exit /b %errorlevel%
