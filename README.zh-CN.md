@@ -1,14 +1,24 @@
-# Local Desktop Commander v1.0.0
+# Local Desktop Commander GUI 候选版
 
 [English](README.md) · **简体中文**
 
-为 MCP 客户端提供 Windows 本地文件和终端工具。LDC 适配 Desktop Commander MCP v0.3.4，ChatGPT 通过 OpenAI Secure MCP Tunnel 接入，同时保留标准 stdio。
+为 MCP 客户端提供 Windows 本地文件和终端工具。本 GUI 候选版适配 Desktop Commander MCP v0.3.4，通过 OpenAI Secure MCP Tunnel 接入 ChatGPT，同时保留标准 stdio。
 
-实测基线为 Windows 11 x64、PowerShell 5.1 和 Node.js 24.17.0。解压前使用 SHA256SUMS.txt 校验 ZIP，Node.js 单独安装。运行 scripts/configure.ps1 输入授权目录和已有 Tunnel ID。打开 LDC管理入口.bat，菜单 12 保存已有运行密钥，按需用 11 设置代理，最后用 1 启动。
+## 安装与使用
 
-默认文件模式 14 项工具。终端模式额外开放 7 项，命令使用当前 Windows 用户权限。文件目录限制仅约束文件工具。密钥使用当前用户 Windows DPAPI 保护。本地客户端可运行 node engine/stdio.mjs，仅在明确授权终端时加 --terminal。
+1. 从发行方独立渠道取得 ZIP 的可信 SHA-256，校验后解压到普通目录，不要放在 Git 工作区内。
+2. 如果电脑尚未安装 Node.js，请先安装 20 或更高版本。
+3. **新用户首次安装：** 双击 `Setup-LDC-GUI.cmd`。程序检查发行文件和运行环境，按需安装锁定的生产依赖，初始化实例，并引导选择授权目录、输入自己的 Tunnel ID，并选择默认 Files 或 Terminal 模式（文件访问权限默认 Restricted），随后打开 GUI。
+4. 在 GUI → 运行设置 → 传输凭据中安全输入 Runtime Key。密钥使用当前 Windows 账户的 DPAPI 保护。然后在 GUI 中启动服务。
+5. **日常使用：** 双击 `Start-LDC-GUI.cmd`。程序检查初始化是否完整，并避免为同一安装重复打开 GUI。
+6. **从 v1.0.0/v1.0.1 迁移：** 先停止旧版对应实例，再双击 `Migrate-LDC-GUI.cmd`，按提示输入旧版安装目录。旧版安装及加密凭据源会保留；确认新版正常工作后再决定是否退役旧版。
 
-运行 scripts/install.ps1、scripts/build.ps1、scripts/deploy.ps1 构建。见 [安装](docs/installation.md)、[配置](docs/configuration.md)、[工具](docs/tools.md)、[排障](docs/troubleshooting.md) 和 [安全](SECURITY.md)。LDC 原创代码采用 MIT，版权署名 Venpenmen。保留上游及第三方声明。见 [第三方声明](THIRD_PARTY_NOTICES.md)。v1.0.x 优先稳定性，Gemini 与 Antigravity 属于后续工作。
-[ChatGPT / 管理](docs/management.md) · [Migration / 迁移](docs/migration.md)
-ZIP: first run scripts/install-runtime.ps1 to install locked production dependencies. / ZIP 解压后先运行 scripts/install-runtime.ps1 安装锁定的生产依赖。
+`LDC-Manager.cmd` 是故障恢复和维护时使用的 PowerShell TUI 备用入口。普通用户只需使用以上四个主入口；`scripts/` 内其余文件属于底层实现和诊断工具，无需手动执行。
 
+文件模式提供 14 项工具；终端模式额外提供 7 项工具，命令使用当前 Windows 用户权限。文件工具的授权目录限制不构成终端沙箱。不要分享 Runtime Key，也不要把密钥放入命令行参数、压缩包或代码仓库。
+
+## 开发与文档
+
+构建和测试辅助脚本位于 `scripts/`。参见[GUI 安装与迁移指南](docs/b7-installation.md)、[GUI 使用说明](docs/gui-usage.md)、[管理 API v1](docs/management-api.md)、[传输契约](docs/transport-extensions.md)、[安全说明](SECURITY.md)和[第三方声明](THIRD_PARTY_NOTICES.md)。
+
+LDC 原创代码采用 MIT 许可证，版权归 Venpenmen 所有。保留上游及第三方许可声明。

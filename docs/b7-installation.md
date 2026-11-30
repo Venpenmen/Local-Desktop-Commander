@@ -1,15 +1,51 @@
-# B7 Windows GUI candidate installation, migration and update
+# B7 Windows GUI 安装、迁移与日常启动
 
-Release candidate only. The real dual-engine lifecycle, managed activation and GUI reverse rollback have passed isolated local testing. Stable release still requires hosted RC6 official ChatGPT L5 and four access/mode combinations.
+当前为发行候选版本。真实双引擎生命周期、GUI 激活与反向回滚已在隔离环境通过；官方 ChatGPT 托管 L5 和四种权限/工具模式组合仍未完成，不能据此视为 Stable。
 
-## Fresh Windows x64 install
-1. Obtain the candidate ZIP and its SHA256SUMS from the same release, verify SHA-256 against the independently trusted publisher's digest, then extract to an ordinary directory outside any Git worktree.
-2. Install Node.js 20 or newer. Double-click Setup-LDC-GUI.cmd; dependency installation uses locked production packages. Configure your own authorized directory and existing Tunnel ID. Set the Runtime Key using the secure credential entry inside the GUI, stored under Windows DPAPI for the current account. Do not place secrets in a ZIP or repository.
-3. Start-LDC-GUI.cmd starts the WPF GUI. LDC-Manager.cmd retains the PowerShell TUI for recovery, and both manage the same instance. Verify local readiness and perform an actual ChatGPT tool call before treating a hosted installation as operational.
-4. FirstRun-GUI.ps1 -CheckOnly performs a strictly read-only preflight and reports if the Node SDK dependencies still need installation. FirstRun-GUI.ps1 -NoGui does initialization without opening the GUI. Reinstall does not replace existing profile or version settings.
+## 入口职责
 
-## Migrate old v1.0.0/v1.0.1
-Stop only the old target installation through its own manager, after identifying ownership. Preserve its backup. On a separate extracted GUI installation, use Migrate-LDC-GUI.cmd "C:\path\to\old\LocalDC". The migration script checks the old registry/instance and copies existing config and encrypted key into a new per-installation scope without deleting the old installation; rejects preconfigured target, symlinks and a running source. It does not migrate live sessions. Complete actual ChatGPT L5 before retiring the previous installation.
+| 主目录入口 | 用途 |
+|---|---|
+| `Setup-LDC-GUI.cmd` | 新安装及首次初始化 |
+| `Migrate-LDC-GUI.cmd` | 从 v1.0.0/v1.0.1 迁移已有配置 |
+| `Start-LDC-GUI.cmd` | 日常打开 GUI，避免重复打开同一安装 |
+| `LDC-Manager.cmd` | GUI 故障时的 TUI 维护入口 |
 
-## Offline whole-software update
-Keep software update distinct from GUI engine-version activation. Stop the specific target instance and close only that target GUI, protect other instances. Run scripts/Update-LDC-GUI.ps1 -Target <absolute-installed-folder> -PackageZip <absolute-new-complete-zip> -ExpectedSha256 <independently-trusted-64-hex-digest> -Accept. Rejects changed ZIP hashes, unsafe ZIP entries, Git worktrees and running target. Stores verified copies of overwritten files under target/upgrade-backups and restores on failure. Keep backup until the new instance has passed local and remote validation. The update script is shipped inside the complete candidate under scripts/.
+普通用户不需要直接运行 `scripts/` 内的 PowerShell 实现脚本。
+
+## 新用户首次安装
+
+1. 从可信发行渠道取得 ZIP 和独立发布的 SHA-256，校验后解压到普通目录，不要解压到 Git 工作区或 Junction 目录。
+2. 安装 Node.js 20 或更新版本。
+3. 双击 `Setup-LDC-GUI.cmd`。程序验证发行文件、Node/npm、版本注册表及安装路径；按需执行锁定的生产依赖安装。
+4. 首次配置时选择已存在的授权目录，输入已创建的 OpenAI Tunnel ID，并选择默认 Files（14 项）或 Terminal（21 项）工具模式；文件访问权限默认 Restricted，可在 GUI 中按需调整。配置写入前进行完整校验，使用临时文件写入；目标配置已存在或不完整时拒绝覆盖。
+5. Setup 随后打开 GUI。进入“运行设置 → 传输凭据”，通过专用隐藏输入控制台设置 Runtime Key；凭据由当前 Windows 用户的 DPAPI 保护。代理按需在 GUI 设置。
+6. 在 GUI 中启动服务，检查本地就绪状态，并通过实际 ChatGPT 工具调用确认托管连接可用。
+
+若首次配置被取消或失败，Setup 会报告未完成状态。重新运行前先检查目标目录；已有配置不会被自动覆盖。配置文件只生成一部分时，程序拒绝继续并要求明确修复，不会静默重置。
+
+## 已安装用户日常启动
+
+双击 `Start-LDC-GUI.cmd`。它检查 GUI、管理后端、版本注册表、Tunnel profile 和授权目录是否存在；若缺少必要配置，会提示重新运行 Setup 或修复，不会自行重置。若同一安装的 GUI 已运行，则不再打开第二个窗口。后台 MCP 服务由 GUI 管理，关闭 GUI 不会自动停止服务。
+
+## 从 v1.0.0/v1.0.1 迁移
+
+1. 将新 GUI 候选包解压到独立目录。
+2. 通过旧版自己的管理入口停止旧实例；迁移脚本会按旧版 tunnel-client.exe 路径核对运行状态，不会停止其他实例。
+3. 双击 `Migrate-LDC-GUI.cmd`，按提示输入旧版安装目录。也可以把旧版目录作为参数传入。
+4. 迁移检查旧注册表、Tunnel profile、授权目录、权限模式和目标目录状态；验证 DPAPI 加密凭据可由当前 Windows 用户解密后，复制加密凭据到新版独立实例存储。代理配置存在且格式有效时一并迁移。
+5. 成功后自动打开新版 GUI。核对凭据状态和连接，执行实际 ChatGPT 工具调用。
+6. 旧版目录及加密凭据源保持不变。确认新版稳定运行后，用户再自行决定何时退役旧版。
+
+若 DPAPI 无法解密，迁移仍会保留其余有效配置并明确标记 credential=needs-reentry；新版 GUI 打开后，用户通过安全凭据入口重新输入 Runtime Key。旧版加密凭据源不会被修改。迁移不包含正在运行的 MCP 会话。新旧实例不可同时使用同一 Tunnel ID/Runtime Key 组合。
+
+## 故障维护
+
+- GUI 无法打开：使用 `LDC-Manager.cmd` 查看实例状态和诊断。
+- 配置不完整：重新运行 Setup；若发现部分配置，先备份并按诊断提示修复，禁止直接删除未知配置文件。
+- 迁移失败：保留新旧目录和日志，先解决原因再重试；旧版源配置不会被迁移脚本删除。
+- Runtime Key 丢失或 DPAPI 不可解密：在 GUI 的凭据入口重新输入，不要编辑 DPAPI 文件。
+
+## 离线整包更新
+
+软件更新与 GUI 内部引擎版本激活是两种操作。关闭目标安装的 GUI，并停止该安装对应服务后，使用 `scripts/Update-LDC-GUI.ps1`，传入目标目录、完整 ZIP 和从发行方独立取得的可信 SHA-256。更新器拒绝哈希不符、危险 ZIP 路径、符号链接、Git 工作区及正在运行的目标实例；覆盖前备份文件，失败时回滚。保留备份直至更新后的本地和远程验收完成。

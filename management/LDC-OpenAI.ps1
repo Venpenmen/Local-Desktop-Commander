@@ -5,7 +5,7 @@ function Get-LdcOpenAiSettings {
     Assert-StorePath
     $proxy = $null
     if (Test-Path -LiteralPath $config -PathType Leaf) {
-        $stored = Read-LdcJson $config
+        $stored = Get-Content -LiteralPath $config -Raw -Encoding UTF8 | ConvertFrom-Json
         $proxy = Convert-LocalProxy ([string]$stored.proxy)
     }
     @{proxy=$proxy; credentialConfigured=(Test-Path -LiteralPath $cred -PathType Leaf)}

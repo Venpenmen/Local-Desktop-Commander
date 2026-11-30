@@ -65,12 +65,18 @@ $paths=@(
 )
 $networkOld=Join-Path $sourceStore 'network.json'
 $credOld=Join-Path $sourceStore 'tunnel.dpapi'
+$credentialNeedsReentry=$true
 if(Test-Path -LiteralPath $credOld -PathType Leaf){
     Assert-Ordinary $credOld
-    $encrypted=Get-Content -LiteralPath $credOld -Raw
-    $secure=$encrypted|ConvertTo-SecureString
-    $secure.Dispose()
-    $paths+= [pscustomobject]@{from=$credOld;to=(Join-Path $targetStore 'tunnel.dpapi')}
+    try {
+        $encrypted=Get-Content -LiteralPath $credOld -Raw
+        $secure=$encrypted|ConvertTo-SecureString
+        $secure.Dispose()
+        $paths+= [pscustomobject]@{from=$credOld;to=(Join-Path $targetStore 'tunnel.dpapi')}
+        $credentialNeedsReentry=$false
+    } catch {
+        Write-Output 'DPAPI credential cannot be decrypted in this Windows account; continuing migration without copying it. Re-enter the Runtime Key securely in the new GUI.'
+    }
 }
 if(Test-Path -LiteralPath $networkOld -PathType Leaf){
     Assert-Ordinary $networkOld
@@ -91,7 +97,7 @@ if($targetRegistry.defaults.version -ne 'p6' -or $targetRegistry.rollback.versio
     @($targetRegistry.versions|Where-Object {$_.id -eq 'p6'}).Count -ne 1){throw 'TARGET_REGISTRY_NOT_FRESH'}
 if(!$Accept -and (Read-Host 'Copy approved legacy configuration to the new GUI install? Type Y') -cne 'Y'){
     Write-Output 'MIGRATION_CANCELLED'
-    return
+    exit 2
 }
 $copied=New-Object 'Collections.Generic.List[string]'
 $registryChanged=$false
@@ -110,8 +116,9 @@ try{
     $targetRegistry.rollback.mode=$sourceMode
     $registryChanged=$true
     [IO.File]::WriteAllText($newRegister,($targetRegistry|ConvertTo-Json -Depth 12),[Text.UTF8Encoding]::new($false))
+    $credentialState=if($credentialNeedsReentry){'needs-reentry'}else{'migrated'}
     Write-Output ('MIGRATION_PASS source='+$oldLabels[0].label+' mode='+$sourceMode+
-        ' access='+$access+' protectedConfig='+$copied.Count)
+        ' access='+$access+' credential='+$credentialState+' protectedConfig='+$copied.Count)
     Write-Output 'Legacy files and encrypted credential source retained. Test ChatGPT on the new installation before retiring the old one.'
 }catch{
     $failure=$_.Exception.Message
