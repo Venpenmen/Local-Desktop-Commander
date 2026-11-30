@@ -10,7 +10,7 @@ Local Windows file and terminal tools for MCP clients. This Windows GUI candidat
 2. Install Node.js 20 or newer if it is not already installed.
 3. **New installation:** double-click `Setup-LDC-GUI.cmd`. It checks the package and runtime, installs locked production dependencies when needed, initializes the instance, and checks only immediate sibling folders for one unambiguous v1.0.0/v1.0.1 installation. If found, it asks whether to migrate; otherwise it guides you through choosing an authorized directory, entering your own Tunnel ID, and selecting Files or Terminal as the default tool mode (file access defaults to Restricted). The GUI then opens.
 4. In GUI → Runtime Settings → Credentials, securely enter the Runtime Key. The key is protected with Windows DPAPI for the current Windows account. Start the service from the GUI.
-5. **Everyday use:** double-click `Start-LDC-GUI.cmd`. It checks that setup is complete and avoids opening a duplicate GUI for the same installation.
+5. **Everyday use:** double-click `Start-LDC-GUI.cmd`. It checks that setup is complete and avoids opening a duplicate GUI for the same installation. Re-running Setup also preserves existing configuration and avoids a second window.
 6. **Upgrade from v1.0.0/v1.0.1:** stop only the old instance, then double-click `Migrate-LDC-GUI.cmd` and enter the old installation directory when prompted. The old installation and encrypted credential source are retained. Verify the new installation before retiring the old one.
 
 `LDC-Manager.cmd` opens the PowerShell TUI as a recovery/maintenance alternative. Files under `scripts/` are implementation and diagnostic helpers; ordinary users should use the four entrypoints above.

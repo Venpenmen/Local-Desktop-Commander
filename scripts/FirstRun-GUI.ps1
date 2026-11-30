@@ -118,5 +118,11 @@ if(!$hasProfile) {
 Write-Output 'B7_FIRST_RUN_READY. Open GUI and configure Runtime Key through Runtime Settings > Credentials.'
 if(!$NoGui) {
     $gui=Join-Path $root 'GUI/LocalDC.Gui.exe'
-    Start-Process -FilePath $gui -WorkingDirectory $root -ArgumentList @('--root',('"'+$root+'"'))
+    $running=@(Get-CimInstance Win32_Process -Filter "Name='LocalDC.Gui.exe'" |
+        Where-Object {$_.ExecutablePath -eq $gui})
+    if($running.Count) {
+        Write-Output 'Local DC GUI is already running for this installation.'
+    } else {
+        Start-Process -FilePath $gui -WorkingDirectory $root -ArgumentList @('--root',('"'+$root+'"'))
+    }
 }

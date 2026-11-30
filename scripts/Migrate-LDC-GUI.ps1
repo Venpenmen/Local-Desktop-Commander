@@ -40,6 +40,10 @@ if($oldLabels.Count -ne 1 -or $oldLabels[0].label -notmatch 'v1\.0\.[01]' -or
 $sourceMode=[string]$sourceRegistry.defaults.mode
 $oldTunnel=Join-Path $old 'transports/openai/bin/tunnel-client.exe'
 Assert-Ordinary $oldTunnel
+if(!(Test-Path -LiteralPath $oldTunnel -PathType Leaf)){throw 'MISSING_SOURCE_TUNNEL_CLIENT'}
+$sourceProfileText=[IO.File]::ReadAllText($oldProfile)
+$tunnelMatches=[regex]::Matches($sourceProfileText,'(?m)^\s*tunnel_id:\s*"?tunnel_[A-Za-z0-9_-]{8,100}"?\s*$')
+if($tunnelMatches.Count -ne 1){throw 'INVALID_SOURCE_TUNNEL_PROFILE'}
 $running=@(Get-CimInstance Win32_Process -Filter "Name='tunnel-client.exe'" |
     Where-Object {$_.ExecutablePath -eq $oldTunnel})
 if($running.Count){throw 'SOURCE_INSTANCE_RUNNING'}
