@@ -22,10 +22,10 @@
 
 ## Unverified mandatory gates
 
-- RC5 hosted four combinations Restricted/Full x Files/Terminal with real transport, actual ChatGPT official L5 tool invocation. Local management and health are not L5.
+- RC6 hosted four combinations Restricted/Full x Files/Terminal with real transport, actual ChatGPT official L5 tool invocation. Local management and health are not L5.
 - End-user GUI onboarding with real Tunnel ID / Runtime Key and production instance migration require user-controlled credentials and explicit maintenance authorization. No real credential changes made.
 - B6.5 historical charts, Gemini C6/C7 and automatic online GitHub updating remain deferred by scope, not marked pass.
 
 ## NEXT_ACTION
 
-B7.4 isolated real dual-engine lifecycle and GUI activation/rollback are now verified for existing local release sources. Next, validate hosted RC5 independently with real ChatGPT L5 and four access/mode combinations when separately authorized test credentials are available; finish the secure first-run user flow and sign off Stable. Do not retag or modify official installations without authorization. STATE, TASKS and test-runtime remain local and excluded from public Git.
+B7.4 isolated real dual-engine lifecycle and GUI activation/rollback are now verified for existing local release sources. Next, validate hosted RC6 independently with real ChatGPT L5 and four access/mode combinations when separately authorized test credentials are available; finish the secure first-run user flow and sign off Stable. Do not retag or modify official installations without authorization. STATE, TASKS and test-runtime remain local and excluded from public Git.
