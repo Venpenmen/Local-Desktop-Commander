@@ -32,6 +32,15 @@ if errorlevel 1 (
   pause
   exit /b 1
 )
-echo Migration completed. Starting the new GUI...
-call "%LDC_ROOT%scripts\Start-LDC-GUI.cmd"
+echo Migration completed. Checking the migrated installation...
+powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%LDC_DEST%\scripts\FirstRun-GUI.ps1" -CheckOnly
+if errorlevel 1 (
+  echo Migration succeeded, but the new installation needs repair before GUI startup.
+  exit /b 3
+)
+if not exist "%LDC_DEST%\engine\upstream\node_modules\@modelcontextprotocol\sdk\package.json" (
+  echo Production dependencies are missing. Run Setup-LDC-GUI.cmd to repair this installation.
+  exit /b 3
+)
+start "" "%LDC_DEST%\GUI\LocalDC.Gui.exe" --root "%LDC_DEST%"
 exit /b %errorlevel%
