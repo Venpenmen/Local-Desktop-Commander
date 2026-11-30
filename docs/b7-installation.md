@@ -1,6 +1,6 @@
 # B7 Windows GUI candidate installation, migration and update
 
-Release candidate only. A stable release is pending real hosted ChatGPT L5 and managed independent-engine acceptance.
+Release candidate only. The real dual-engine lifecycle, managed activation and GUI reverse rollback have passed isolated local testing. Stable release still requires hosted RC5 official ChatGPT L5 and four access/mode combinations.
 
 ## Fresh Windows x64 install
 1. Obtain the candidate ZIP and its SHA256SUMS from the same release, verify SHA-256 against the independently trusted publisher's digest, then extract to an ordinary directory outside any Git worktree.

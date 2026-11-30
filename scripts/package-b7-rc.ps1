@@ -37,13 +37,15 @@ $manifest.requires='management/LDC-CLI.ps1 in the installation selected by --roo
 [IO.File]::WriteAllText($guiManifest,($manifest|ConvertTo-Json -Depth 8),(New-Object Text.UTF8Encoding($false)))
 foreach($rel in @('engine/LocalDC.ps1','engine/stdio.mjs','engine/upstream/package.json',
     'engine/upstream/package-lock.json','engine/upstream/LICENSE','engine/ripgrep/bin/rg.exe',
+    'engine/ripgrep-LICENSE','THIRD_PARTY_NOTICES.md',
     'transports/openai/bin/tunnel-client.exe','transports/openai/manifest.json',
     'transports/openai/profile.example.yaml','transports/openai/LICENSE','transports/openai/NOTICE',
     'transports/openai/tunnel-client-v0.0.21-windows-amd64-licenses.txt',
     'management/versions.example.json','scripts/configure.ps1',
     'scripts/install-runtime.ps1','scripts/FirstRun-GUI.ps1','scripts/Migrate-LDC-GUI.ps1',
     'scripts/Update-LDC-GUI.ps1',
-    'LICENSE','README.md','README.zh-CN.md','docs/gui-usage.md','docs/version-lifecycle.md')){
+    'LICENSE','README.md','README.zh-CN.md','docs/gui-usage.md','docs/version-lifecycle.md',
+    'docs/b7-installation.md')){
     Add-File $rel
 }
 Add-Directory 'engine/upstream/dist'

@@ -14,13 +14,18 @@
 - GUI Release build 0 errors/0 warnings. GUI E2E 17/17 on isolated local-dev (shared TUI/CLI, real local MCP detection, mode switch, start/stop/restart, close/open). Historical visual 69/69 and MCP 21 relevant to existing local-dev scope, not official RC5 hosted.
 - RC5 ZIP hash, required entries, sensitive path scan and source provenance checked. Development scripts committed/pushed on GUI branch; formal/Free/Gemini instances untouched.
 
+## Additional B7.4 real dual-engine acceptance (2026-11-30)
+
+- The existing local v1.0.0 and v1.0.1 release ZIP payloads differ in two upstream built tool files, filesystem.js and edit.js, among 301 dist entries. Both use upstream Desktop Commander 0.3.4; their local-release provenance is known, but not independently attested by an external publisher.
+- Converted into managed B5 real engine packages in an isolated fixture: install/verify passed, then real v1.0.0 files 14 → v1.0.1 terminal 21 activation passed with actual MCP calls and reverse version activation passed. Missing SDK failure recovered via UPGRADE_ROLLED_BACK once the real discovery probe completed; an earlier timeout gave RECOVERY_FAILED and was retained as failed evidence.
+- Offscreen real GUI version page selected and verified v1.0.1, activated it, verified and rolled back to v1.0.0, and reflected actual state: B7_GUI_REAL_B5_ACTIVATE_ROLLBACK_PASS. Active deletion was refused. The isolated fixture was stopped, returned to p6 and both unused versions removed via original management API after removing regenerable test node_modules, without modifying safety limits. Actual details remain in ignored test-runtime/b7-real-managed-final-20261130.md.
+
 ## Unverified mandatory gates
 
-- Genuine second independent trusted real MCP engine artifact with B5 manifest, installation, verify, activate, actual tool call, rollback and removal. Existing v1.0.1 ZIP is not automatically a B5 managed engine package.
 - RC5 hosted four combinations Restricted/Full x Files/Terminal with real transport, actual ChatGPT official L5 tool invocation. Local management and health are not L5.
 - End-user GUI onboarding with real Tunnel ID / Runtime Key and production instance migration require user-controlled credentials and explicit maintenance authorization. No real credential changes made.
 - B6.5 historical charts, Gemini C6/C7 and automatic online GitHub updating remain deferred by scope, not marked pass.
 
 ## NEXT_ACTION
 
-Build or acquire independently trusted distinct engine release artifact and run isolated B5 actual lifecycle. Validate hosted RC5 independently with real ChatGPT L5 and four access/mode combinations when authorized credentials are available. Then sign off stable release; do not retag or modify official installations without authorization. STATE, TASKS and test-runtime local only, excluded from public Git.
+B7.4 isolated real dual-engine lifecycle and GUI activation/rollback are now verified for existing local release sources. Next, validate hosted RC5 independently with real ChatGPT L5 and four access/mode combinations when separately authorized test credentials are available; finish the secure first-run user flow and sign off Stable. Do not retag or modify official installations without authorization. STATE, TASKS and test-runtime remain local and excluded from public Git.

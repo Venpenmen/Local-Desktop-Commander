@@ -56,7 +56,7 @@ try{
   if($rel -match '(?i)(^|/)(?:runtime|node_modules|credentials|test-runtime|\.git)(/|$)' -or
     $rel -match '(?i)(^|/)(?:profile\.local\.yaml|allowed-root\.txt|access-mode\.txt|versions\.json|instance\.local\.json|.*\.dpapi|.*\.env)$'){throw 'PRIVATE_PATH_IN_UPDATE'}
   if($rel -match '^transports/gemini/' -or
-     $rel -notmatch '^(?:GUI/|engine/(?:upstream/|ripgrep/|stdio\.mjs$|LocalDC\.ps1$)|management/(?:[A-Za-z0-9.-]+\.ps1$|versions\.example\.json$)|transports/openai/|scripts/|docs/|README(?:\.zh-CN)?\.md$|LICENSE$|B7-RC-MANIFEST\.json$|(?:Setup|Start|Migrate|LDC-Manager)[A-Za-z0-9-]*\.cmd$)'){
+     $rel -notmatch '^(?:GUI/|engine/(?:upstream/|ripgrep/|ripgrep-LICENSE$|stdio\.mjs$|LocalDC\.ps1$)|management/(?:[A-Za-z0-9.-]+\.ps1$|versions\.example\.json$)|transports/openai/|scripts/|docs/|README(?:\.zh-CN)?\.md$|LICENSE$|THIRD_PARTY_NOTICES\.md$|B7-RC-MANIFEST\.json$|(?:Setup|Start|Migrate|LDC-Manager)[A-Za-z0-9-]*\.cmd$)'){
    throw ('UNEXPECTED_UPDATE_PATH: '+$rel)
   }
   if(!$seen.Add($rel)){throw 'DUPLICATE_ENTRY'}
