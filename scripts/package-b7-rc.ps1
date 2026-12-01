@@ -44,24 +44,26 @@ foreach($rel in @('engine/LocalDC.ps1','engine/stdio.mjs','engine/upstream/packa
     'management/versions.example.json','scripts/configure.ps1',
     'scripts/install-runtime.ps1','scripts/FirstRun-GUI.ps1','scripts/Migrate-LDC-GUI.ps1',
     'scripts/Update-LDC-GUI.ps1',
-    'LICENSE','README.md','README.zh-CN.md','docs/gui-usage.md','docs/version-lifecycle.md',
+    'LICENSE','SECURITY.md','README.md','README.zh-CN.md','docs/management-api.md','docs/transport-extensions.md','docs/gui-usage.md','docs/version-lifecycle.md',
     'docs/b7-installation.md')){
     Add-File $rel
 }
 Add-Directory 'engine/upstream/dist'
 $managerScripts=Get-ChildItem -LiteralPath (Join-Path $project 'management') -Filter '*.ps1' -File
 foreach($script in $managerScripts){Add-File ('management/'+$script.Name)}
-foreach($cmd in @('Setup-LDC-GUI.cmd','Start-LDC-GUI.cmd','LDC-Manager.cmd','Migrate-LDC-GUI.cmd')){
+foreach($cmd in @('Setup-LDC-GUI.cmd','Start-LDC-GUI.cmd','LDC-Manager.cmd','Migrate-LDC-GUI.cmd','Update-LDC-GUI.cmd')){
     $file=Join-Path $PSScriptRoot $cmd
     [IO.File]::Copy($file,(Join-Path $stage $cmd),$false)
 }
 $head=(& git -C $project rev-parse HEAD).Trim()
-$metadata=[ordered]@{schema=1;status='release-candidate';channel='ChatGPT Stable candidate'
+$isRelease=($CandidateId -eq 'LDC-v1.1.0-Windows-x64')
+$metadata=[ordered]@{schema=1;product='Local Desktop Commander';version= $(if($isRelease){'1.1.0'}else{'B7-RC'});status=$(if($isRelease){'stable'}else{'release-candidate'});channel=$(if($isRelease){'ChatGPT Stable'}else{'ChatGPT Stable candidate'})
     originCommit=$head; sourceTreeDirty=(@(& git -C $project status --porcelain).Count -gt 0)
     GUI='win-x64/self-contained';requiresNode='20+'
     supportedTransport='openai';gemini='independent Beta / no C6 or C7'
-    firstRun='Setup-LDC-GUI.cmd';manager='LDC-Manager.cmd';guiLauncher='Start-LDC-GUI.cmd'}
-[IO.File]::WriteAllText((Join-Path $stage 'B7-RC-MANIFEST.json'),
+    firstRun='Setup-LDC-GUI.cmd';manager='LDC-Manager.cmd';guiLauncher='Start-LDC-GUI.cmd';updateLauncher='Update-LDC-GUI.cmd';migrationLauncher='Migrate-LDC-GUI.cmd'}
+$manifestName=if($isRelease){'LDC-RELEASE-MANIFEST.json'}else{'B7-RC-MANIFEST.json'}
+[IO.File]::WriteAllText((Join-Path $stage $manifestName),
     ($metadata|ConvertTo-Json -Depth 8),(New-Object Text.UTF8Encoding($false)))
 foreach($sensitive in @('engine/profile.local.yaml','engine/allowed-root.txt','engine/access-mode.txt',
     'engine/runtime','management/runtime','management/versions.json','management/instance.local.json',

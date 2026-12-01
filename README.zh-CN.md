@@ -1,8 +1,8 @@
-# Local Desktop Commander GUI 候选版
+# Local Desktop Commander v1.1.0 — Windows GUI 正式版
 
 [English](README.md) · **简体中文**
 
-为 MCP 客户端提供 Windows 本地文件和终端工具。本 GUI 候选版适配 Desktop Commander MCP v0.3.4，通过 OpenAI Secure MCP Tunnel 接入 ChatGPT，同时保留标准 stdio。
+为 MCP 客户端提供 Windows 本地文件和终端工具。本 v1.1.0 GUI 正式版适配 Desktop Commander MCP v0.3.4，通过 OpenAI Secure MCP Tunnel 接入 ChatGPT，同时保留标准 stdio。
 
 ## 安装与使用
 
@@ -13,7 +13,11 @@
 5. **日常使用：** 双击 `Start-LDC-GUI.cmd`。程序检查初始化是否完整，并避免为同一安装重复打开 GUI。重复运行 Setup 也会保留已有配置，不会重复打开窗口。
 6. **从 v1.0.0/v1.0.1 迁移：** 先停止旧版对应实例，再双击 `Migrate-LDC-GUI.cmd`，按提示输入旧版安装目录。迁移入口会自动准备新版运行时，不需要先运行 Setup，也不会要求重新创建 Tunnel ID。旧版安装及加密凭据源会保留；确认新版正常工作后再决定是否退役旧版。
 
-`LDC-Manager.cmd` 是故障恢复和维护时使用的 PowerShell TUI 备用入口。普通用户只需使用以上四个主入口；`scripts/` 内其余文件属于底层实现和诊断工具，无需手动执行。
+**版本说明：** 软件 GUI 发行版本为 **v1.1.0**；默认内置 MCP 引擎仍登记为历史 `p6 / v1.0.0`，这是引擎注册标签而非软件发行版本，保留以兼容旧版配置和迁移。
+
+**后续软件更新：** 停止本安装的服务并关闭 GUI，下载官方发行 ZIP 及独立发布的 SHA-256，双击 `Update-LDC-GUI.cmd` 输入 ZIP 路径及可信哈希。脚本保留运行配置、备份旧文件并在写入故障时回滚；这不同于 GUI 内的 MCP 引擎版本切换。
+
+`LDC-Manager.cmd` 是故障恢复和维护时使用的 PowerShell TUI 备用入口。普通用户只需使用以上五个主入口；`scripts/` 内其余文件属于底层实现和诊断工具，无需手动执行。
 
 文件模式提供 14 项工具；终端模式额外提供 7 项工具，命令使用当前 Windows 用户权限。文件工具的授权目录限制不构成终端沙箱。不要分享 Runtime Key，也不要把密钥放入命令行参数、压缩包或代码仓库。
 

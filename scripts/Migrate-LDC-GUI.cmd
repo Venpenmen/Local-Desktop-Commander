@@ -4,7 +4,7 @@ chcp 65001 >nul
 set "LDC_ROOT=%~dp0"
 if not exist "%LDC_ROOT%GUI\LocalDC.Gui.exe" set "LDC_ROOT=%~dp0..\"
 if not exist "%LDC_ROOT%GUI\LocalDC.Gui.exe" (
-  echo GUI executable missing. Reinstall the complete candidate package.
+  echo GUI executable missing. Reinstall the complete release package.
   exit /b 1
 )
 set "LDC_DEST=%LDC_ROOT%"

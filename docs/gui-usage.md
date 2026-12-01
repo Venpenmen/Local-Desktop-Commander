@@ -1,4 +1,6 @@
-# Local Desktop Commander GUI（M7-B5 开发候选）
+# Local Desktop Commander GUI — v1.1.0 Stable
+
+本文包含 M7-B3～B7.8 的技术演进说明；后续各阶段的历史限制不覆盖最终实现。正式用户优先使用发行包根目录的 Setup / Start / Migrate / Update / Manager 五个入口。软件 v1.1.0 与默认引擎注册项 p6 是不同版本维度。ChatGPT 官方客户端 B7.8 验收通过，Full/Files 完整测试仍按用户批准 WAIVED；GUI 的 L4 审计无法独立认证远程客户端身份。
 
 ## 启动
 

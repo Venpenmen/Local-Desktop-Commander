@@ -1,5 +1,12 @@
 # 更新记录
 
+## v1.1.0 — Windows GUI Stable（2026-12-01）
+
+- 正式集成 B7.8 GUI 与 develop 公共管理基线；保留 ChatGPT OpenAI Stable、标准 stdio、14/21 工具及 Restricted/Full 权限；Gemini 仍为独立 Beta。
+- Windows x64 自包含 GUI、五个双击入口（Setup / Start / Migrate / Update / Manager）、旧 TUI 配置迁移、可信 SHA256 离线整包更新与失败回滚。
+- GUI 软件版本 1.1.0；内置默认 MCP 引擎仍登记为历史 p6 / v1.0.0，两者版本维度不同。托管诊断只承认本实例健康/审计证据，不冒认 ChatGPT 客户端身份。
+- 发行时复用 B7.7/B7.8 官方 ChatGPT 与 GUI 验收；Full/Files 仍保留用户授权 WAIVED。正式发布记录另见独立发行验收。
+
 ## Unreleased — M7
 
 - B7.8（2026-12-01，最终技术验收）：独立 RC 已安装新版 GUI，自包完整校验和备份保留，离屏 WPF 4/4 渲染21/21，官方 ChatGPT 独立 RC 插件读文件成功，并与更新后的本地工具审计关联，D-ISSUE-01 CLOSED。正式发行、主线合并和正式实例升级仍需独立授权；Full/Files 完整功能矩阵为经用户批准 WAIVED。
