@@ -14,6 +14,10 @@ M7-B 与 M7-C 独立分支并行，共享 develop 公共契约。GUI 可以先�
 
 公共变更经维护分支、契约验收、develop 集成后同步两线。具体任务和证据在各工作区本地 STATE.md、TASKS.md；初次克隆参见 docs/m7-handoff.md。
 
+## M7-B B7.8 诊断修复候选（2026-12-01）
+
+GUI 托管实例的 L2 实际工具名称、L3 控制平面与 L4 审计观测已完成最小修复；RC1 代码、定向测试、离屏 WPF、完整 ZIP 与隐私预检通过。已安装旧 RC GUI 的原位更新和 ChatGPT 官方客户端交叉验收仍为 RELEASE GATE；完成前保持 M7-B IN_PROGRESS，不擅自合并/替换正式版。见 docs/b7.8-mainline-handoff.md。
+
 ## 后续
 v1.2.0 候选方向：Antigravity 等客户端，按实际接入能力验证。长期目标为统一 MCP 引擎、可扩展传输及管理平台。版本号与发行节奏以实际验收为准。
 
