@@ -34,7 +34,7 @@ public sealed class GuiState : INotifyPropertyChanged
     }
     public string? Get(params string[] path) => Value(Snapshot, path);
     private string? Probe(params string[] path) => inspection.HasValue ? Value(inspection.Value, path) : null;
-    private string CurrentKey => $"{Get("actual","state")}:{Get("actual","pid")}:{Get("actual","mode")}";
+    private string CurrentKey => $"{Get("instance","key")}:{Get("instance","transport")}:{Get("actual","state")}:{Get("actual","pid")}:{Get("actual","birth")}:{Get("actual","mode")}:{Get("fileAccess","actual","mode")}";
     public bool Fresh { get; private set; }
 
     public void Apply(JsonElement data)
@@ -115,7 +115,7 @@ public sealed class GuiState : INotifyPropertyChanged
     public string ConnectionSummary =>
         $"本地引擎：{(Get("actual","state") == "running" && Get("readiness","local") == "True" ? "正常" : "未就绪")}  ·  " +
         $"MCP：{(InspectionStatus == "ok" ? "正常" : InspectionStatus == "mismatch" ? "工具不一致" : InspectionStatus == "failed" ? "检测失败" : "未验证")}\n" +
-        $"远程客户端：{(Get("readiness","remoteInvocation") is "unverified" or null ? "未验证" : Get("readiness","remoteInvocation"))}";
+        $"远程客户端：{RemoteClientDescription}";
     public string ActualDetails =>
         $"版本：{Get("actual","version") ?? "—"}  工具模式：{Get("actual","mode") ?? "—"}\n" +
         $"进程 PID：{Get("actual","pid") ?? "—"}  启动：{StartedAt}  已运行：{Uptime}\n" +
@@ -136,7 +136,7 @@ public sealed class GuiState : INotifyPropertyChanged
         ? "配置尚未生效，需要重启。" : CanStart ? "下次启动使用目标配置。" : "";
     public string ConnectionDetails =>
         $"本地就绪：{(Get("readiness","local") == "True" ? "是" : "否 / 未确认")} · " +
-        $"远程调用：{Get("readiness","remoteInvocation") ?? "未验证"}";
+        $"远程调用：{RemoteClientDescription}";
     public string TaskDetails => $"最近任务：{Get("task","operation") ?? "—"} · {Get("task","state") ?? "—"}";
     public string ObservedTime => DateTimeOffset.TryParse(Get("observedUtc"), out var time)
         ? time.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") : "—";
@@ -167,6 +167,10 @@ public sealed class GuiState : INotifyPropertyChanged
         $"控制平面：{Probe("control","status") ?? TransportValue("health","ControlStatus") ?? "不适用"} / " +
         $"{Probe("control","state") ?? TransportValue("health","Control") ?? "不适用"}\n" +
         $"连续轮询失败：{Probe("control","pollFailures") ?? TransportValue("health","PollFailures") ?? "未观测"}";
+    public string RemoteClientDescription =>
+        ProbeFresh && Probe("layers","client") == "observed"
+            ? "检测到当前实例工具调用记录（客户端身份未验证）"
+            : "未验证（需官方客户端证据）";
     public string LayerDetails
     {
         get
@@ -177,9 +181,14 @@ public sealed class GuiState : INotifyPropertyChanged
                 : InspectionStatus == "mismatch" ? "工具不一致"
                 : InspectionStatus == "failed" ? "检测失败" : "未验证";
             var third = Get("instance","transport") == "local-dev"
-                ? "不适用（本地代理）" : "需检查托管传输";
+                ? "不适用（本地代理）"
+                : ProbeFresh ? (Probe("layers","transport") == "ready" ? "控制平面正常" : "控制平面未就绪")
+                : Get("actual","state") == "running" &&
+                  TransportValue("health","ControlStatus") == "ok" &&
+                  TransportValue("health","Control") == "polling" ? "控制平面正常（管理状态）"
+                : "未验证";
             return $"L1 本地引擎：{first}\nL2 MCP 协议：{second}\n" +
-                   $"L3 公网传输：{third}\nL4 远程客户端：未验证（需客户端实际调用）";
+                   $"L3 公网传输：{third}\nL4 远程客户端：{RemoteClientDescription}";
         }
     }
     public string LogDetails => $"运行日志：{tunnelPath}\n操作记录：{activityPath}";

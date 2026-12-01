@@ -16,8 +16,9 @@ public sealed class McpDiagnostics(string root)
         var mode = GuiState.Value(state, "actual", "mode");
         var status = GuiState.Value(state, "actual", "state");
         var pidText = GuiState.Value(state, "actual", "pid");
-        if (instance != "gui" || transport != "local-dev")
-            throw new NotSupportedException("此实例没有受支持的本地 MCP 检测入口；远程客户端状态保持未验证。");
+        if (transport is not ("local-dev" or "openai") || string.IsNullOrWhiteSpace(instance) ||
+            instance.Length > 128 || (transport == "local-dev" && instance != "gui"))
+            throw new NotSupportedException("当前实例身份或传输类型不支持 MCP 诊断。");
         if (status != "running" || !int.TryParse(pidText, out var pid) || pid <= 0 ||
             mode is not ("files" or "terminal"))
             throw new InvalidOperationException("本地实例未运行，当前无法实际发现工具。");
@@ -48,6 +49,7 @@ public sealed class McpDiagnostics(string root)
             transport,
             mode,
             pid,
+            birth = GuiState.Value(state, "actual", "birth"),
             state = status
         });
         await child.StandardInput.WriteLineAsync(request);

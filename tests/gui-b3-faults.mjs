@@ -15,7 +15,7 @@ const scenarios=[
   ['service stopped',{...base,state:'stopped'},'INSTANCE_NOT_ELIGIBLE'],
   ['unsafe process',{...base,pid:-1},'INSTANCE_NOT_ELIGIBLE'],
   ['other instance',{...base,instance:'gemini'},'INSTANCE_NOT_ELIGIBLE'],
-  ['hosted instance',{...base,transport:'openai'},'INSTANCE_NOT_ELIGIBLE'],
+  ['hosted instance missing required birth identity',{...base,transport:'openai'},'INSTANCE_NOT_ELIGIBLE'],
   ['invalid mode',{...base,mode:'invalid'},'INSTANCE_NOT_ELIGIBLE'],
 ];
 for(const [label,fixture,code] of scenarios){

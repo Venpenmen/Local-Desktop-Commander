@@ -97,8 +97,9 @@ hostedState["instance"]!["transport"] = "openai";
 using(var hostedDocument = JsonDocument.Parse(hostedState.ToJsonString()))
 {
     vm.Apply(hostedDocument.RootElement);
-    Require(!vm.HasEndpoint && vm.LayerDetails.Contains("需检查托管传输"),
-        "hosted adapter uses separate transport level without fabricated remote success");
+    Require(!vm.HasEndpoint && vm.LayerDetails.Contains("L3 公网传输：未验证") &&
+        vm.LayerDetails.Contains("客户端身份未验证") == false,
+        "hosted adapter does not infer remote success before inspection");
 }
 vm.Apply(state);
 using(var failedDocument = JsonDocument.Parse(

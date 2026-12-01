@@ -40,9 +40,14 @@ try {
     process.stdin.on('error',reject);
   });
   const config=JSON.parse(line);
-  if(config.schema!==1 || config.instance!=='gui' || config.transport!=='local-dev' ||
+  if(config.schema!==1 || typeof config.instance!=='string' ||
+    !/^[a-zA-Z0-9_.-]{1,128}$/.test(config.instance) ||
+    (config.transport==='local-dev' && config.instance!=='gui') ||
+    !['local-dev','openai'].includes(config.transport) ||
     !['files','terminal'].includes(config.mode) || !Number.isSafeInteger(config.pid) ||
-    config.pid<1 || config.state!=='running')throw Error('INSTANCE_NOT_ELIGIBLE');
+    config.pid<1 || config.state!=='running' ||
+    (config.transport==='openai' && !/^\d{15,19}$/.test(String(config.birth||''))))
+    throw Error('INSTANCE_NOT_ELIGIBLE');
   result.layers.engine='ready';
   // Independent catalog from installed engine version; never assume 14/21 identities.
   const engine=path.join(workspace,'engine/stdio.mjs');
@@ -62,11 +67,26 @@ try {
       stderr:'ignore'}),{timeout:12000});
     result.fileCatalog=await collectToolNames(filesClient,12000);
   }
-  const settings=JSON.parse(await fs.readFile(path.join(workspace,'engine/runtime/proxy-url.json'),'utf8'));
-  const url=local(settings.mcp_url);
-  const hu=local(settings.health_url);
-  result.endpoint=url.href;
-  const healthBase=new URL('/',hu);
+  const hosted=config.transport==='openai';
+  let url=null, healthBase;
+  if(hosted){
+    const runtime=path.join(workspace,'engine/runtime');
+    const pidText=(await fs.readFile(path.join(runtime,'tunnel.pid'),'utf8')).trim();
+    if(pidText!==String(config.pid))throw Error('HOSTED_PID_MISMATCH');
+    const birthMs=Number((BigInt(config.birth)-621355968000000000n)/10000n);
+    const healthFile=path.join(runtime,'health.url');
+    const stat=await fs.stat(healthFile);
+    if(!Number.isFinite(birthMs)||Math.abs(stat.mtimeMs-birthMs)>10000)
+      throw Error('HOSTED_HEALTH_STALE');
+    const healthUrl=local((await fs.readFile(healthFile,'utf8')).trim());
+    healthBase=new URL('/',healthUrl);
+  }else{
+    const settings=JSON.parse(await fs.readFile(path.join(workspace,'engine/runtime/proxy-url.json'),'utf8'));
+    url=local(settings.mcp_url);
+    const hu=local(settings.health_url);
+    result.endpoint=url.href;
+    healthBase=new URL('/',hu);
+  }
   const [alive,ready,control,mcp]=await Promise.all([
     health(healthBase,'healthz'),health(healthBase,'readyz'),
     health(healthBase,'health/control-plane'),health(healthBase,'health/mcp')
@@ -81,9 +101,39 @@ try {
     mcpObservedCount:Number.isInteger(mcp.data?.details?.tools_list?.retained_count)?
        mcp.data.details.tools_list.retained_count:null,
     mcpObservedComplete:mcp.data?.details?.tools_list?.complete===true};
-  actualClient=new Client({name:'ldc-gui-diagnostics',version:'1.0'});
-  await actualClient.connect(new StreamableHTTPClientTransport(url),{timeout:12000});
-  result.actual=await collectToolNames(actualClient,12000);
+  if(hosted){
+    result.layers.transport=control.code===200 && ctl?.status==='ok' &&
+      ctl?.state==='polling' ? 'ready' : 'degraded';
+    const observed=mcp.data?.details?.tools_list;
+    if(mcp.code!==200 || observed?.complete!==true ||
+      !Array.isArray(observed.tool_names) ||
+      observed.tool_names.length!==observed.retained_count ||
+      !observed.tool_names.every(x=>typeof x==='string'&&x.length>0))
+      throw Error('HOSTED_TOOL_CATALOG_INCOMPLETE');
+    result.actual=observed.tool_names;
+    result.observedAt=observed.observed_at||null;
+    // Runtime-owned tool audit proves an execution was observed, not the identity
+    // of an official remote client. Do not turn this into remote PASS.
+    try {
+      const auditFile=await fs.open(path.join(workspace,'engine/runtime/claude_tool_call.log'),'r');
+      let tail;
+      try {
+        const stat=await auditFile.stat();
+        const size=Math.min(stat.size,32768);
+        const buffer=Buffer.alloc(size);
+        await auditFile.read(buffer,0,size,stat.size-size);
+        tail=buffer.toString('utf8').split(/\r?\n/);
+      }finally{await auditFile.close();}
+      const birthMs=Number((BigInt(config.birth)-621355968000000000n)/10000n);
+      const recent=tail.map(line=>Date.parse(line.split(' | ')[0])).filter(t=>
+        Number.isFinite(t)&&t>=birthMs&&t<=Date.now()+1000);
+      if(recent.length){result.layers.client='observed';result.clientObservedAt=new Date(Math.max(...recent)).toISOString();}
+    }catch{}
+  }else{
+    actualClient=new Client({name:'ldc-gui-diagnostics',version:'1.0'});
+    await actualClient.connect(new StreamableHTTPClientTransport(url),{timeout:12000});
+    result.actual=await collectToolNames(actualClient,12000);
+  }
   result.counts.actual=result.actual.length;
   const difference=compareTools(result.expected,result.actual);
   result.missing=difference.missing;

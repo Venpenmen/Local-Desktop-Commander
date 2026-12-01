@@ -223,7 +223,7 @@ public partial class MainWindow : Window
         if (closing || vm.Busy || !vm.Fresh) return;
         var key = vm.InspectionKey;
         var eligible = vm.Get("actual","state") == "running" &&
-                       vm.Get("instance","transport") == "local-dev";
+                       vm.Get("instance","transport") is ("local-dev" or "openai");
         if (!eligible)
         {
             if (lastScheduledInspectionKey != key)
@@ -255,16 +255,9 @@ public partial class MainWindow : Window
         try
         {
             var snapshot = vm.Snapshot.Clone();
-            if (vm.Get("instance","transport") != "local-dev")
+            if (vm.Get("instance","transport") is not ("local-dev" or "openai"))
             {
-                if (manual)
-                {
-                    var response = await client.RequestAsync("diagnose");
-                    var reachable = GuiState.Value(response,"reachable") == "True";
-                    vm.Message = reachable
-                        ? "托管传输 HTTPS 诊断通过；实际 MCP 工具和远程客户端仍需独立验证。"
-                        : "托管传输 HTTPS 诊断失败，请查看网络与代理设置。";
-                }
+                if (manual) vm.Message = "当前传输不支持 MCP 诊断。";
                 return;
             }
             if (vm.Get("actual","state") != "running")
