@@ -1,4 +1,6 @@
-# ChatGPT and management / ChatGPT 与管理控制台
+# Legacy TUI management / 旧版 TUI 管理控制台
+
+> 本页的菜单编号和 scripts/configure.ps1 流程适用于保留的 TUI/CLI 维护入口。v1.1.1 普通用户优先使用 GUI，参见 [GUI 使用说明](gui-usage.md) 和 [安装迁移指南](b7-installation.md)。
 
 Use an existing authorized Secure MCP Tunnel. Configure its ID with scripts/configure.ps1 and save its runtime key using menu 12. In ChatGPT, select the existing tunnel for your custom MCP app. Refresh discovery, check for 14 or 21 tools and perform a real call. An HTTP 200 local health check is separate from hosted discovery.
 
