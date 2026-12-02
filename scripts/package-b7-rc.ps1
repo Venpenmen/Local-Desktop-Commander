@@ -1,10 +1,11 @@
 #Requires -Version 5.1
 [CmdletBinding()]
-param([switch]$SkipGuiPublish,[ValidatePattern('^[A-Za-z0-9._-]{10,64}$')][string]$CandidateId='LocalDC-B7-RC-Windows-x64')
+param([switch]$SkipGuiPublish,[ValidatePattern('^[A-Za-z0-9._-]{10,64}$')][string]$CandidateId='LocalDC-B7-RC-Windows-x64',[string]$OutputDirectory)
 $ErrorActionPreference='Stop'
 $project=[IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
-$stage=Join-Path (Join-Path $project 'dist') $CandidateId
-$zip=Join-Path (Join-Path $project 'dist') ($CandidateId+'.zip')
+if(!$OutputDirectory){$OutputDirectory=Join-Path $project 'dist'}
+$stage=Join-Path $OutputDirectory $CandidateId
+$zip=Join-Path $OutputDirectory ($CandidateId+'.zip')
 if((Test-Path -LiteralPath $stage) -or (Test-Path -LiteralPath $zip)){
     throw 'REFUSE_OVERWRITE_B7_CANDIDATE'
 }
@@ -80,7 +81,7 @@ foreach($file in $all){
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -CompressionLevel Optimal
 if(!(Test-Path -LiteralPath $zip -PathType Leaf)){throw 'B7_ARCHIVE_MISSING'}
 $sha=(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
-$sum=Join-Path (Join-Path $project 'dist') ($CandidateId+'-SHA256SUMS.txt')
+$sum=Join-Path $OutputDirectory ($CandidateId+'-SHA256SUMS.txt')
 [IO.File]::WriteAllText($sum,($sha.ToLowerInvariant()+'  '+(Split-Path $zip -Leaf)+"`n"),(New-Object Text.UTF8Encoding($false)))
 Write-Output ('B7_CANDIDATE_PACKAGE_PASS '+$all.Count+' files')
 Write-Output ('B7_ZIP '+$zip+' '+$sha)
