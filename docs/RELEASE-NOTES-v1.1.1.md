@@ -1,12 +1,19 @@
-# Local Desktop Commander v1.1.1
+# Local Desktop Commander v1.1.1 · Windows GUI Stable
 
-Windows GUI 维护候选版。延续 v1.1.0 的 Windows、Node.js 和 OpenAI Secure MCP Tunnel 部署方式。
+Windows 维护版，包含 v1.1.0 Discovery Hotfix。
 
-- HTTPS 预检为首选代理提供 10 秒连接、12 秒总超时和一次有限重试。控制台显示失败类别、curl 退出码、HTTP 状态和耗时。仍要求通过证书校验并收到无认证 HTTP 401。
-- GUI 在实例身份或管理状态有效性变化后拒绝旧结果，自动重检。远程快照恢复后可以从本地工具清单状态更新为远程清单一致。
-- GUI、部署清单与 p6 显示标签统一为 v1.1.1。
-- Schannel 握手失败的具体网络成因仍待定位。
+- HTTPS 预检延长首选代理的连接预算，提供一次有限重试，并显示超时、TLS、连接错误和 HTTP 状态诊断。保留证书校验和无认证 HTTP 401 验收条件。
+- GUI 自动重检工具清单，拒绝旧实例或旧状态的探测结果。远程发现恢复后可从本地清单状态更新为远程清单一致。
+- 统一 v1.1.1 版本显示，保留已有 p6 配置、隧道与凭据。
 
-全新安装时验证 ZIP 的 SHA256，解压后运行 Setup-LDC-GUI.cmd。升级 v1.1.0（含工具发现热修复和 HTTPS 本地修复）时，先停止目标安装的 GUI 与隧道，再使用本候选版的 scripts/Update-LDC-GUI.ps1 指向现有目录、同一安装 ZIP 与受信 SHA256。更新器备份替换文件，失败时自动还原。升级成功后保留备份清单；如需回退，先停止同一实例，再按清单还原原文件及哈希并移除仅本次新增的文件。密钥和运行时配置沿用原实例。
+## 下载与升级
 
-候选验收须区分本地 21 工具清单、Tunnel 远程快照及普通 ChatGPT 实际调用。正式发布以计划端确认后的验收记录为准。
+核对 SHA256SUMS.txt 后解压 Windows x64 ZIP。全新安装运行 Setup-LDC-GUI.cmd。升级原始 v1.1.0、Discovery Hotfix 或已有本地 HTTPS 修复的安装时，关闭目标 GUI 并停止其隧道，用新版 scripts/Update-LDC-GUI.ps1 指定 -Target、-PackageZip 和 -ExpectedSha256。相同 ZIP 支持全新安装和升级。
+
+更新器保留原有 Runtime Key、Tunnel 和运行配置，并备份受影响文件。更新失败时自动恢复。升级完成后需要回滚时，先停止目标实例，按 upgrade-backups 下的 backup-manifest.json 核对并还原原文件，仅清理清单标记为本次新增的文件。
+
+## 已知问题与验收
+
+某些网络仍可能出现 Schannel 握手失败。重试有助于恢复，具体网络成因仍待确认。Tunnel 未提供完整远程快照时，GUI 显示本地工具清单和远程未验证提示。
+
+普通 ChatGPT 完整终端模式已通过真实调用验收，发现 21 项工具。发行使用验收过的原 ZIP，包内构建清单保留 release-candidate 标志。GitHub Release 标记为正式稳定版。
