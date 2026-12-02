@@ -57,6 +57,7 @@ try {
     env:{...process.env, CONTROL_PLANE_API_KEY:'',LOCAL_DC_TRANSPORT:'',LOCAL_DC_TUNNEL_TERMINAL:''},
     stderr:'ignore'}),{timeout:12000});
   result.expected=await collectToolNames(expectedClient,12000);
+  if(result.expected.length===0)throw Error('ENGINE_TOOL_CATALOG_EMPTY');
   result.counts.expected=result.expected.length;
   if(config.mode==='files') result.fileCatalog=result.expected;
   else {
@@ -105,13 +106,26 @@ try {
     result.layers.transport=control.code===200 && ctl?.status==='ok' &&
       ctl?.state==='polling' ? 'ready' : 'degraded';
     const observed=mcp.data?.details?.tools_list;
-    if(mcp.code!==200 || observed?.complete!==true ||
-      !Array.isArray(observed.tool_names) ||
-      observed.tool_names.length!==observed.retained_count ||
-      !observed.tool_names.every(x=>typeof x==='string'&&x.length>0))
-      throw Error('HOSTED_TOOL_CATALOG_INCOMPLETE');
-    result.actual=observed.tool_names;
-    result.observedAt=observed.observed_at||null;
+    const hasCompleteSnapshot=mcp.code===200 && observed?.complete===true;
+    if(hasCompleteSnapshot){
+      if(!Array.isArray(observed.tool_names) ||
+        observed.tool_names.length!==observed.retained_count ||
+        !observed.tool_names.every(x=>typeof x==='string'&&/^[a-zA-Z][a-zA-Z0-9_-]{0,127}$/.test(x)))
+        throw Error('HOSTED_TOOL_CATALOG_INVALID');
+      result.actual=observed.tool_names;
+      result.discoverySource='tunnel-snapshot';
+      result.remoteCatalogStatus='complete';
+      result.observedAt=observed.observed_at||null;
+    }else{
+      // stdio transports may intentionally skip the Tunnel-side MCP probe.
+      // The independently queried engine catalog is real tools/list output,
+      // but it is NOT evidence of the remote client's discovered catalog.
+      result.actual=[...result.expected];
+      result.discoverySource='local-engine';
+      result.remoteCatalogStatus=mcp.code===200?'incomplete':'unavailable';
+      result.status='catalog-only';
+      result.layers.mcp='catalog-only';
+    }
     // Runtime-owned tool audit proves an execution was observed, not the identity
     // of an official remote client. Do not turn this into remote PASS.
     try {
@@ -135,11 +149,16 @@ try {
     result.actual=await collectToolNames(actualClient,12000);
   }
   result.counts.actual=result.actual.length;
-  const difference=compareTools(result.expected,result.actual);
-  result.missing=difference.missing;
-  result.extra=difference.extra;
-  result.status=difference.equal?'ok':'mismatch';
-  result.layers.mcp=result.status==='ok'?'ready':'mismatch';
+  if(result.status!=='catalog-only'){
+    const difference=compareTools(result.expected,result.actual);
+    result.missing=difference.missing;
+    result.extra=difference.extra;
+    result.status=difference.equal?'ok':'mismatch';
+    result.layers.mcp=result.status==='ok'?'ready':'mismatch';
+  }else{
+    result.missing=[];
+    result.extra=[];
+  }
 } catch(e) {
   result.status='unavailable';result.error=fail(e);
   result.layers.mcp='failed';
