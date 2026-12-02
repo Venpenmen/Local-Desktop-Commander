@@ -1,6 +1,6 @@
-# Local Desktop Commander GUI — v1.1.0 Stable
+# Local Desktop Commander GUI — v1.1.1 Stable
 
-本文包含 M7-B3～B7.8 的技术演进说明；后续各阶段的历史限制不覆盖最终实现。正式用户优先使用发行包根目录的 Setup / Start / Migrate / Update / Manager 五个入口。软件 v1.1.0 与默认引擎注册项 p6 是不同版本维度。ChatGPT 官方客户端 B7.8 验收通过，Full/Files 完整测试仍按用户批准 WAIVED；GUI 的 L4 审计无法独立认证远程客户端身份。
+本文说明 v1.1.1 正式 GUI 的使用方式及 M7-B3～B7.8 的技术实现。正式用户优先使用发行包根目录的 Setup / Start / Migrate / Update / Manager 五个入口。软件 v1.1.1 与默认引擎注册项 p6 是不同版本维度。v1.1.1 普通 ChatGPT 完整终端模式已完成真实客户端调用验收，发现 21 项工具；此前 B7.8 的 Full/Files 完整矩阵仍按用户批准 WAIVED。GUI 的 L4 审计只记录本实例工具执行观测，不能独立认证远程客户端身份。Gemini 网页端四模式验收已完成，仍作为独立 Beta / Maintenance Only 客户端适配。
 
 ## 启动
 
@@ -20,7 +20,7 @@
 
 运行 `dotnet run --project tests\gui-contract -- "项目根目录"` 可验证客户端协议。运行 `node tests\gui-mcp-probe.mjs files` 仅在本地开发代理已启动时执行真实 MCP 工具调用。完整终端模式也须在已授权的隔离实例上运行。自动化回归证据保存在本地 test-runtime，正式服务不可当作测试夹具。
 
-M7-B0～B4 已覆盖服务、连接、工具、日志及代理与凭据的既有安全入口；B5 增加版本查询、现有回滚和离线包安全预检。安全安装与注册版本仍需公共核心补充，B6 后续处理扩展管理。
+M7-B0～B4 已覆盖服务、连接、工具、日志及代理与凭据的安全入口；B5-CORE 已接入公共版本生命周期接口，支持可信离线包安装、完整性校验、受控激活/回滚及受保护版本删除。发行软件更新仍由独立的 Update 入口完成，与 GUI 内部引擎版本管理分离。
 
 ## B3：连接与工具管理
 
@@ -60,7 +60,7 @@ GUI 提供四个左侧导航页面：**服务概览、连接管理、工具管�
 
 “选择 ZIP 并预检”只读取本地 ZIP，检查压缩路径、重复条目、软链接、体积以及 SHA-256；若填入从发行方独立取得的可信 SHA-256，则进行相等校验。没有外部摘要只显示文件 SHA，不标记为可信安装包。该功能不解压或修改引擎。
 
-共享管理 API v1 **目前未提供**安全下载、安装、注册和删除版本的接口；相关按钮不会在 GUI 中假实现。跨版本自动升级、事务化回滚及历史版本清理仍需从 `develop` 开公共维护分支完成协议和安全验收后再解锁。详情与准确边界见 `docs/gui-b5.md`。
+共享管理 API v1 已提供 `version.install`、`version.verify`、`version.activate` 和 `version.remove`。GUI 根据 `capabilities.operations` 展示受支持的操作：安装必须提供从发行方独立取得的可信 SHA-256；安装后先校验完整性，再执行受控激活。删除仅允许非活动、非目标、非回滚、非默认且由安装器管理的版本。操作前核对实例身份与 Revision，失败时由公共核心执行受控恢复。该生命周期管理不等于软件发行包在线更新；正式版不会自动下载或升级引擎。详情见 `docs/version-lifecycle.md`。
 
 
 ### B5-CORE 安全版本操作
