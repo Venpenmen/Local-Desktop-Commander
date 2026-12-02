@@ -1,5 +1,7 @@
 # B7 GUI release candidate handoff (2026-11-30)
 
+> 历史候选交接记录：本文记录 2026-11-30 的 B7-RC5 候选包及其阶段性证据，不是当前发行状态。后续 B7.8、v1.1.0 和 v1.1.1 已完成；当前正式版本为 v1.1.1，候选包状态不得覆盖正式发行记录。
+
 ## Status and lineage
 
 - GUI branch: feature/management-gui, commit 9e1f8c8095dce0737ecf8f15b5964bd6f9055ec7, pushed and local/remote SHA aligned.
