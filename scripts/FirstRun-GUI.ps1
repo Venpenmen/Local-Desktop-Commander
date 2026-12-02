@@ -22,8 +22,8 @@ foreach($rel in $files) {
     if(!(Test-Path -LiteralPath $p -PathType Leaf)) { throw ('MISSING_PACKAGE_FILE: '+$rel) }
 }
 if(Test-Path -LiteralPath (Join-Path $root 'management/instance.local.json')) { throw 'REFUSE_DEV_INSTANCE' }
-$node=Get-Command node -CommandType Application -ErrorAction Stop
-$npm=Get-Command npm.cmd -CommandType Application -ErrorAction Stop
+$node=Get-Command node -CommandType Application -ErrorAction Stop | Select-Object -First 1
+$npm=Get-Command npm.cmd -CommandType Application -ErrorAction Stop | Select-Object -First 1
 $version=& $node.Source --version
 if($LASTEXITCODE -ne 0 -or $version -notmatch '^v(\d+)\.' -or [int]$Matches[1] -lt 20) { throw 'NODE_VERSION_UNSUPPORTED' }
 $registry=Join-Path $root 'management/versions.json'

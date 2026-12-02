@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 [CmdletBinding()]
 param(
  [Parameter(Mandatory=$true)][string]$Target,
@@ -87,6 +87,23 @@ try{
    [IO.Directory]::CreateDirectory((Split-Path -Parent $tmp))|Out-Null
    [IO.Compression.ZipFileExtensions]::ExtractToFile($row.entry,$tmp,$false)
    $row.sha256=Sha $tmp
+  }
+  $publicManifest=Join-Path $stage 'LDC-RELEASE-MANIFEST.json'
+  if((Test-Path -LiteralPath $publicManifest) -and
+     ([IO.File]::ReadAllText($publicManifest)|ConvertFrom-Json).version -eq '1.1.1'){
+   $rel='management/versions.json'
+   $registry=Resolve-Relative $target $rel
+   if(!(Test-Path -LiteralPath $registry -PathType Leaf)){throw 'VERSION_REGISTRY_MISSING'}
+   $settings=[IO.File]::ReadAllText($registry)|ConvertFrom-Json
+   $p6=@($settings.versions|Where-Object {$_.id -eq 'p6'})
+   if($p6.Count -ne 1 -or $p6[0].directory -ne 'engine' -or $p6[0].launcher -ne 'LocalDC.ps1'){
+    throw 'UNSUPPORTED_VERSION_REGISTRY'
+   }
+   $p6[0].label='Local DC v1.1.1'
+   $p6[0].status='Windows GUI 稳定版'
+   $tmp=Resolve-Relative $stage $rel
+   [IO.File]::WriteAllText($tmp,($settings|ConvertTo-Json -Depth 20),[Text.UTF8Encoding]::new($false))
+   $entries+=[pscustomobject]@{entry=$null;rel=$rel;sha256=(Sha $tmp)}
   }
   $written=0
   foreach($row in $entries){

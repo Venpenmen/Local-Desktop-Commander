@@ -1,10 +1,11 @@
 #Requires -Version 5.1
 [CmdletBinding()]
-param([switch]$SkipGuiPublish,[ValidatePattern('^[A-Za-z0-9._-]{10,64}$')][string]$CandidateId='LocalDC-B7-RC-Windows-x64')
+param([switch]$SkipGuiPublish,[ValidatePattern('^[A-Za-z0-9._-]{10,64}$')][string]$CandidateId='LocalDC-B7-RC-Windows-x64',[string]$OutputDirectory)
 $ErrorActionPreference='Stop'
 $project=[IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
-$stage=Join-Path (Join-Path $project 'dist') $CandidateId
-$zip=Join-Path (Join-Path $project 'dist') ($CandidateId+'.zip')
+if(!$OutputDirectory){$OutputDirectory=Join-Path $project 'dist'}
+$stage=Join-Path $OutputDirectory $CandidateId
+$zip=Join-Path $OutputDirectory ($CandidateId+'.zip')
 if((Test-Path -LiteralPath $stage) -or (Test-Path -LiteralPath $zip)){
     throw 'REFUSE_OVERWRITE_B7_CANDIDATE'
 }
@@ -55,14 +56,16 @@ foreach($cmd in @('Setup-LDC-GUI.cmd','Start-LDC-GUI.cmd','LDC-Manager.cmd','Mig
     $file=Join-Path $PSScriptRoot $cmd
     [IO.File]::Copy($file,(Join-Path $stage $cmd),$false)
 }
+if($CandidateId -eq 'LDC-v1.1.1-Windows-x64'){Add-File 'docs/RELEASE-NOTES-v1.1.1.md'}
 $head=(& git -C $project rev-parse HEAD).Trim()
 $isRelease=($CandidateId -eq 'LDC-v1.1.0-Windows-x64')
-$metadata=[ordered]@{schema=1;product='Local Desktop Commander';version= $(if($isRelease){'1.1.0'}else{'B7-RC'});status=$(if($isRelease){'stable'}else{'release-candidate'});channel=$(if($isRelease){'ChatGPT Stable'}else{'ChatGPT Stable candidate'})
+$isMaintenance=($CandidateId -eq 'LDC-v1.1.1-Windows-x64')
+$metadata=[ordered]@{schema=1;product='Local Desktop Commander';version= $(if($isRelease){'1.1.0'}elseif($isMaintenance){'1.1.1'}else{'B7-RC'});status=$(if($isRelease){'stable'}else{'release-candidate'});channel=$(if($isRelease){'ChatGPT Stable'}else{'ChatGPT Stable candidate'})
     originCommit=$head; sourceTreeDirty=(@(& git -C $project status --porcelain).Count -gt 0)
     GUI='win-x64/self-contained';requiresNode='20+'
     supportedTransport='openai';gemini='independent Beta / no C6 or C7'
     firstRun='Setup-LDC-GUI.cmd';manager='LDC-Manager.cmd';guiLauncher='Start-LDC-GUI.cmd';updateLauncher='Update-LDC-GUI.cmd';migrationLauncher='Migrate-LDC-GUI.cmd'}
-$manifestName=if($isRelease){'LDC-RELEASE-MANIFEST.json'}else{'B7-RC-MANIFEST.json'}
+$manifestName=if($isRelease -or $isMaintenance){'LDC-RELEASE-MANIFEST.json'}else{'B7-RC-MANIFEST.json'}
 [IO.File]::WriteAllText((Join-Path $stage $manifestName),
     ($metadata|ConvertTo-Json -Depth 8),(New-Object Text.UTF8Encoding($false)))
 foreach($sensitive in @('engine/profile.local.yaml','engine/allowed-root.txt','engine/access-mode.txt',
@@ -78,7 +81,7 @@ foreach($file in $all){
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -CompressionLevel Optimal
 if(!(Test-Path -LiteralPath $zip -PathType Leaf)){throw 'B7_ARCHIVE_MISSING'}
 $sha=(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
-$sum=Join-Path (Join-Path $project 'dist') ($CandidateId+'-SHA256SUMS.txt')
+$sum=Join-Path $OutputDirectory ($CandidateId+'-SHA256SUMS.txt')
 [IO.File]::WriteAllText($sum,($sha.ToLowerInvariant()+'  '+(Split-Path $zip -Leaf)+"`n"),(New-Object Text.UTF8Encoding($false)))
 Write-Output ('B7_CANDIDATE_PACKAGE_PASS '+$all.Count+' files')
 Write-Output ('B7_ZIP '+$zip+' '+$sha)

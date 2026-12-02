@@ -78,6 +78,25 @@ Check(catalogVm.LayerDetails.Contains("本地引擎清单已发现（远程清�
       catalogVm.LayerDetails.Contains("L4 远程客户端：未验证"),
       "catalog-only preserves independent L2 and L4 evidence boundaries");
 Console.WriteLine("B78_HOSTED_VIEWMODEL_PASS 15");
+var priorGeneration = catalogVm.InspectionKey;
+catalogVm.Invalidate();
+Check(catalogVm.InspectionStatus=="stale" && catalogVm.Tools.Count==0,
+    "management read failure removes current tool evidence");
+catalogVm.Apply(Json(State()));
+Check(!catalogVm.ApplyInspection(success,priorGeneration) && !catalogVm.ProbeFresh,
+    "same-PID recovery rejects the pre-failure result");
+Check(catalogVm.ApplyInspection(catalogOnly,catalogVm.InspectionKey) &&
+      catalogVm.ApplyInspection(success,catalogVm.InspectionKey) && catalogVm.InspectionStatus=="ok",
+    "a recovered snapshot upgrades catalog-only to ok");
+var originalKey=catalogVm.InspectionKey;
+catalogVm.Apply(Json(State(pid:509)));
+catalogVm.Apply(Json(State()));
+Check(!catalogVm.ApplyInspection(success,originalKey) && catalogVm.InspectionStatus=="unverified",
+    "an intervening identity transition rejects an old completion");
+Check(catalogVm.ApplyInspection(Json(new {status="unavailable"}),catalogVm.InspectionKey) &&
+      catalogVm.InspectionStatus=="failed" && !catalogVm.ProbeFresh,
+    "unavailable stays distinct from a verified catalog");
+
 var localState = JsonNode.Parse(JsonSerializer.Serialize(State()))!;
 localState["instance"]!["transport"] = "local-dev";
 var localVm = new GuiState();
