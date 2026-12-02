@@ -1,6 +1,6 @@
-# B7 Windows GUI 安装、迁移与日常启动
+# v1.1.1 Windows GUI 安装、迁移与日常启动
 
-本文随 v1.1.0 正式发行更新：真实双引擎生命周期、GUI 激活和反向回滚已通过隔离验收。B7.7-R2 的官方 ChatGPT 实测覆盖 Restricted/Files、Restricted/Terminal、Full/Terminal；Full/Files 完整矩阵由用户批准 WAIVED（不标记 PASS）。B7.8 独立 GUI RC 的官方 ChatGPT read_file 调用及审计交叉核对已通过，D-ISSUE-01 关闭。旧版 RC 历史测试要求与下面的首次使用流程应区分。
+本文适用于 v1.1.1 Windows GUI 稳定版。真实引擎生命周期、GUI 激活和反向回滚已通过隔离验收。B7.7-R2 的官方 ChatGPT 实测覆盖 Restricted/Files、Restricted/Terminal、Full/Terminal；Full/Files 完整矩阵由用户批准 WAIVED（不标记 PASS）。B7.8 独立 GUI RC 的官方 ChatGPT read_file 调用及审计交叉核对已通过，D-ISSUE-01 关闭。v1.1.1 普通 ChatGPT 完整终端模式另已完成 21 项工具的真实调用验收。旧版 RC 历史测试要求与下面的首次使用流程应区分。
 
 ## 入口职责
 
@@ -31,7 +31,7 @@
 
 ## 从 v1.0.0/v1.0.1 迁移
 
-1. 将 v1.1.0 完整正式包解压到独立目录。
+1. 将 v1.1.1 完整正式包解压到独立目录。
 2. 通过旧版自己的管理入口停止旧实例；迁移脚本会按旧版 tunnel-client.exe 路径核对运行状态，不会停止其他实例。
 3. 双击 `Migrate-LDC-GUI.cmd`，按提示输入旧版安装目录。也可以把旧版目录作为参数传入。迁移入口会先初始化新版空版本注册表和工作目录，并按需安装锁定生产依赖；无需先运行 Setup，也不会要求重新输入 Tunnel ID。
 4. 迁移检查旧注册表、Tunnel profile、Tunnel 客户端可执行文件、授权目录、权限模式和目标目录状态；要求旧 profile 中恰有一个格式有效的 Tunnel ID，并拒绝迁移仍在运行的旧实例。验证 DPAPI 加密凭据可由当前 Windows 用户解密后，复制加密凭据到新版独立实例存储。代理配置存在且格式有效时一并迁移。
@@ -49,4 +49,4 @@
 
 ## 离线整包更新
 
-软件更新与 GUI 内部引擎版本激活是两种操作。正式 v1.1.0 发行包新增 `Update-LDC-GUI.cmd`：在已停止且关闭 GUI 的已安装目录双击，输入从 GitHub Release 下载的完整 ZIP 路径与独立可信 SHA256；更新器继续执行原校验、备份、失败回滚机制，不需要在命令行手写 PowerShell 参数。关闭目标安装的 GUI，并停止该安装对应服务后，使用 `scripts/Update-LDC-GUI.ps1`，传入目标目录、完整 ZIP 和从发行方独立取得的可信 SHA-256。更新器拒绝哈希不符、危险 ZIP 路径、符号链接、Git 工作区及正在运行的目标实例；覆盖前备份文件，失败时回滚。保留备份直至更新后的本地和远程验收完成。
+软件更新与 GUI 内部引擎版本激活是两种操作。v1.1.1 正式发行包提供 `Update-LDC-GUI.cmd`：在已停止且关闭 GUI 的已安装目录双击，输入从 GitHub Release 下载的完整 ZIP 路径与独立可信 SHA256；更新器继续执行原校验、备份、失败回滚机制，不需要在命令行手写 PowerShell 参数。从 v1.1.0、Discovery Hotfix 或已有本地 HTTPS 修复版本升级到 v1.1.1 时，关闭目标 GUI 并停止该安装对应的 Tunnel，在目标安装目录双击 `Update-LDC-GUI.cmd`，按提示选择完整 ZIP 并输入从发行方独立取得的可信 SHA-256。需要脚本化调用时，可使用 `scripts/Update-LDC-GUI.ps1` 并传入 `-Target`、`-PackageZip`、`-ExpectedSha256`。更新器拒绝哈希不符、危险 ZIP 路径、符号链接、Git 工作区及正在运行的目标实例；覆盖前备份文件，失败时回滚。更新器保留原有 Runtime Key、Tunnel 和运行配置，并处理 p6 标签更新。保留备份直至更新后的本地和远程验收完成。
