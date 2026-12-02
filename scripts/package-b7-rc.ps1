@@ -55,14 +55,16 @@ foreach($cmd in @('Setup-LDC-GUI.cmd','Start-LDC-GUI.cmd','LDC-Manager.cmd','Mig
     $file=Join-Path $PSScriptRoot $cmd
     [IO.File]::Copy($file,(Join-Path $stage $cmd),$false)
 }
+if($CandidateId -eq 'LDC-v1.1.1-Windows-x64'){Add-File 'docs/RELEASE-NOTES-v1.1.1.md'}
 $head=(& git -C $project rev-parse HEAD).Trim()
 $isRelease=($CandidateId -eq 'LDC-v1.1.0-Windows-x64')
-$metadata=[ordered]@{schema=1;product='Local Desktop Commander';version= $(if($isRelease){'1.1.0'}else{'B7-RC'});status=$(if($isRelease){'stable'}else{'release-candidate'});channel=$(if($isRelease){'ChatGPT Stable'}else{'ChatGPT Stable candidate'})
+$isMaintenance=($CandidateId -eq 'LDC-v1.1.1-Windows-x64')
+$metadata=[ordered]@{schema=1;product='Local Desktop Commander';version= $(if($isRelease){'1.1.0'}elseif($isMaintenance){'1.1.1'}else{'B7-RC'});status=$(if($isRelease){'stable'}else{'release-candidate'});channel=$(if($isRelease){'ChatGPT Stable'}else{'ChatGPT Stable candidate'})
     originCommit=$head; sourceTreeDirty=(@(& git -C $project status --porcelain).Count -gt 0)
     GUI='win-x64/self-contained';requiresNode='20+'
     supportedTransport='openai';gemini='independent Beta / no C6 or C7'
     firstRun='Setup-LDC-GUI.cmd';manager='LDC-Manager.cmd';guiLauncher='Start-LDC-GUI.cmd';updateLauncher='Update-LDC-GUI.cmd';migrationLauncher='Migrate-LDC-GUI.cmd'}
-$manifestName=if($isRelease){'LDC-RELEASE-MANIFEST.json'}else{'B7-RC-MANIFEST.json'}
+$manifestName=if($isRelease -or $isMaintenance){'LDC-RELEASE-MANIFEST.json'}else{'B7-RC-MANIFEST.json'}
 [IO.File]::WriteAllText((Join-Path $stage $manifestName),
     ($metadata|ConvertTo-Json -Depth 8),(New-Object Text.UTF8Encoding($false)))
 foreach($sensitive in @('engine/profile.local.yaml','engine/allowed-root.txt','engine/access-mode.txt',

@@ -34,25 +34,31 @@ public sealed class GuiState : INotifyPropertyChanged
     }
     public string? Get(params string[] path) => Value(Snapshot, path);
     private string? Probe(params string[] path) => inspection.HasValue ? Value(inspection.Value, path) : null;
-    private string CurrentKey => $"{Get("instance","key")}:{Get("instance","transport")}:{Get("actual","state")}:{Get("actual","pid")}:{Get("actual","birth")}:{Get("actual","mode")}:{Get("fileAccess","actual","mode")}";
+    private long inspectionGeneration;
+    private string CurrentIdentity => $"{Get("instance","key")}:{Get("instance","transport")}:{Get("actual","state")}:{Get("actual","pid")}:{Get("actual","birth")}:{Get("actual","mode")}:{Get("fileAccess","actual","mode")}";
     public bool Fresh { get; private set; }
+
+    private string CurrentKey => $"{CurrentIdentity}:{inspectionGeneration}";
 
     public void Apply(JsonElement data)
     {
+        var previousIdentity = CurrentIdentity;
         Snapshot = data.Clone();
         Fresh = true;
-        if (inspection.HasValue && inspectedKey != CurrentKey)
+        if (previousIdentity != CurrentIdentity)
         {
-            inspection = null;
-            allTools.Clear();
-            UpdateTools();
+            inspectionGeneration++;
+            ClearInspection();
         }
-        Notify("");
+        else Notify("");
     }
+
     public void Invalidate()
     {
+        if (!Fresh) return;
         Fresh = false;
-        Notify("");
+        inspectionGeneration++;
+        ClearInspection();
     }
     public bool Busy { get => busy; set { busy = value; Notify(""); } }
     public bool Probing { get => probing; set { probing = value; Notify(""); } }
@@ -287,7 +293,7 @@ public sealed class GuiState : INotifyPropertyChanged
     public string InspectionKey => CurrentKey;
     public void FailInspection(string error, string originalKey)
     {
-        if (CurrentKey != originalKey) return;
+        if (!Fresh || CurrentKey != originalKey) return;
         lastInspectionError = error;
         inspection = null; inspectedKey = originalKey;
         allTools.Clear(); UpdateTools(); Notify("");

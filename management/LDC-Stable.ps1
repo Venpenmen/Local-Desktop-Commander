@@ -34,14 +34,25 @@ function Save-Secret {
   Write-Host '已为当前 Windows 用户加密保存密钥。'
  } finally {$s.Dispose()}
 }
-function Test-Endpoint([string]$proxy) {
+function Test-Endpoint([string]$proxy,[int]$connectSeconds,[int]$totalSeconds,[switch]$Http11) {
  $curl=(Get-Command curl.exe -CommandType Application|Select-Object -First 1).Source
- # PS 5.1 drops empty native arguments. Use "*" for direct and a nonmatching bypass for proxy.
- $a=@('--disable','--silent','--output','NUL','--write-out','%{http_code}','--connect-timeout','2','--max-time','4')
+ $a=@('--disable','--silent','--output','NUL','--write-out','%{http_code}',
+     '--connect-timeout',[string]$connectSeconds,'--max-time',[string]$totalSeconds)
  if($proxy){$a+=@('--noproxy','localhost,127.0.0.1','--proxy',$proxy)}else{$a+=@('--noproxy','*')}
+ if($Http11){$a+='--http1.1'}
  $a+='https://api.openai.com/v1/models'
+ $timer=[Diagnostics.Stopwatch]::StartNew()
  $code=& $curl @a
- return ($LASTEXITCODE -eq 0 -and "$code" -eq '401')
+ $exitCode=$LASTEXITCODE
+ $category=switch($exitCode){
+  0 {if("$code" -eq '401'){'ok'}else{'http-status'}}
+  28 {'timeout'}
+  {$_ -in 35,51,58,59,60,77,80,82,83,90,91} {'tls'}
+  {$_ -in 5,7,97} {if($proxy){'proxy-connect'}else{'direct-connect'}}
+  default {'transport'}
+ }
+ [pscustomobject]@{ok=($category -eq 'ok');category=$category;exitCode=$exitCode
+  status=if("$code" -match '^\d{3}$'){"$code"}else{'000'};elapsedMs=$timer.ElapsedMilliseconds}
 }
 function Convert-LocalProxy([string]$value) {
  if(!$value){return}
@@ -79,13 +90,31 @@ function Get-ProxyCandidates {
 }
 function Get-ProxyChoice {
  $timer=[Diagnostics.Stopwatch]::StartNew()
- Write-Host '正在预检 OpenAI HTTPS，最长约 33 秒。'
+ Write-Host '正在预检 OpenAI HTTPS，网络探测最长约 32 秒。'
+ $first=$true
  foreach($p in (Get-ProxyCandidates)){
-  if($timer.Elapsed.TotalSeconds -ge 25){break}
-  if(Test-Endpoint $p){return $p}
+  if($first){$total=12;$connect=10}else{$total=4;$connect=2}
+  $remaining=[int][Math]::Floor(28-$timer.Elapsed.TotalSeconds)
+  if($remaining -lt 1){break}
+  $total=[Math]::Min($total,$remaining)
+  $result=Test-Endpoint $p ([Math]::Min($connect,$total)) $total
+  Write-Host ("HTTPS 预检 {0}: {1}, curl={2}, HTTP={3}, {4}ms" -f $p,$result.category,$result.exitCode,$result.status,$result.elapsedMs)
+  if($result.ok){return $p}
+  if($first -and ($result.category -in 'timeout','tls','transport') -and $result.exitCode -notin 51,58,59,60,77,80,82,83,90,91){
+   $remaining=[int][Math]::Floor(28-$timer.Elapsed.TotalSeconds)
+   if($remaining -gt 0){
+    $total=[Math]::Min(12,$remaining)
+    $result=Test-Endpoint $p ([Math]::Min(10,$total)) $total -Http11:($result.exitCode -eq 35)
+    Write-Host ("HTTPS 预检 {0}（重试）: {1}, curl={2}, HTTP={3}, {4}ms" -f $p,$result.category,$result.exitCode,$result.status,$result.elapsedMs)
+    if($result.ok){return $p}
+   }
+  }
+  $first=$false
  }
- if(Test-Endpoint ''){return 'DIRECT'}
- throw 'OpenAI HTTPS 预检失败，请检查本地代理或直连。'
+ $result=Test-Endpoint '' 2 4
+ Write-Host ("HTTPS 预检 DIRECT: {0}, curl={1}, HTTP={2}, {3}ms" -f $result.category,$result.exitCode,$result.status,$result.elapsedMs)
+ if($result.ok){return 'DIRECT'}
+ throw 'OpenAI HTTPS 预检失败，请检查上方各路线结果。'
 }
 function Set-ProxyEnvironment([string]$proxy){
  foreach($n in 'HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','CONTROL_PLANE_HTTP_PROXY'){
@@ -146,10 +175,10 @@ if($Action -eq 'SelfTest'){
  }finally{$restored.Dispose()}
  Write-Host 'DPAPI_ROUNDTRIP_PASS'
  function Get-ProxyCandidates {return @('http://127.0.0.1:7897')}
- function Test-Endpoint([string]$proxy){return (!$proxy)}
+ function Test-Endpoint([string]$proxy){return @{ok=(!$proxy);category='test';exitCode=0;status='401';elapsedMs=0}}
  if((Get-ProxyChoice) -ne 'DIRECT'){throw 'Fallback failed'}
  Write-Host 'DIRECT_FALLBACK_PASS'
- function Test-Endpoint([string]$proxy){return $false}
+ function Test-Endpoint([string]$proxy){return @{ok=$false;category='test';exitCode=7;status='000';elapsedMs=0}}
  $blocked=$false
  try {$null=Get-ProxyChoice}catch{$blocked=$true}
  if(!$blocked){throw 'Failure did not block startup'}

@@ -12,7 +12,7 @@ public partial class MainWindow : Window
     private readonly ManagementClient client;
     private readonly McpDiagnostics diagnostics;
     private readonly SemaphoreSlim probeGate = new(1, 1);
-    private string? lastScheduledInspectionKey;
+    private string? lastStartedInspectionKey;
     private DateTimeOffset lastProbeAttempt = DateTimeOffset.MinValue;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(3) };
     private readonly SemaphoreSlim gate = new(1, 1);
@@ -142,9 +142,9 @@ public partial class MainWindow : Window
         {
             await Read();
             if (load) LoadForm();
-            if (vm.Message == "正在读取实例…") vm.Message = "实例状态已更新。";
+            if (vm.Message == "正在读取实例…" || vm.Message.StartsWith("状态读取失败：", StringComparison.Ordinal)) vm.Message = "实例状态已更新。";
         }
-        catch (Exception e) { vm.Invalidate(); vm.Message = e.Message; }
+        catch (Exception e) { vm.Invalidate(); vm.Message = "状态读取失败：" + e.Message; }
         finally { gate.Release(); }
     }
     private bool Confirm(string message) => ConfirmationForTests?.Invoke(message) ??
@@ -172,7 +172,7 @@ public partial class MainWindow : Window
         catch (Exception e)
         {
             failed = true;
-            vm.Message = e.Message + "。已重新读取实际状态，请检查后再操作。";
+            vm.Message = "管理操作失败：" + e.Message;
         }
         finally
         {
@@ -220,25 +220,16 @@ public partial class MainWindow : Window
 
     private void ScheduleInspection()
     {
-        if (closing || vm.Busy || !vm.Fresh) return;
-        var key = vm.InspectionKey;
-        var eligible = vm.Get("actual","state") == "running" &&
-                       vm.Get("instance","transport") is ("local-dev" or "openai");
-        if (!eligible)
-        {
-            if (lastScheduledInspectionKey != key)
-            {
-                lastScheduledInspectionKey = key;
-                vm.ClearInspection();
-            }
-            return;
-        }
-        if (lastScheduledInspectionKey == key &&
-            !(vm.InspectionStatus == "failed" &&
-              DateTimeOffset.UtcNow - lastProbeAttempt > TimeSpan.FromSeconds(35))) return;
-        lastScheduledInspectionKey = key;
-        _ = Dispatcher.BeginInvoke(new Action(() => _ = Inspect(false)),
-            DispatcherPriority.Background);
+        if (closing || vm.Busy || !vm.Fresh || vm.Probing ||
+            vm.Get("actual","state") != "running" ||
+            vm.Get("instance","transport") is not ("local-dev" or "openai")) return;
+
+        var retryInterval = vm.InspectionStatus is "ok" or "mismatch"
+            ? TimeSpan.FromMinutes(2) : TimeSpan.FromSeconds(35);
+        if (lastStartedInspectionKey == vm.InspectionKey &&
+            DateTimeOffset.UtcNow - lastProbeAttempt < retryInterval) return;
+
+        _ = Inspect(false);
     }
 
     private async Task Inspect(bool manual)
@@ -250,7 +241,6 @@ public partial class MainWindow : Window
             return;
         }
         var key = vm.InspectionKey;
-        lastProbeAttempt = DateTimeOffset.UtcNow;
         vm.Probing = true;
         try
         {
@@ -266,6 +256,8 @@ public partial class MainWindow : Window
                 vm.ClearInspection();
                 return;
             }
+            lastStartedInspectionKey = key;
+            lastProbeAttempt = DateTimeOffset.UtcNow;
             var result = await diagnostics.InspectAsync(snapshot);
             if (!closing && vm.ApplyInspection(result, key) && manual)
                 vm.Message = vm.ToolSummary;
@@ -282,6 +274,7 @@ public partial class MainWindow : Window
         {
             vm.Probing = false;
             probeGate.Release();
+            ScheduleInspection();
         }
     }
 
