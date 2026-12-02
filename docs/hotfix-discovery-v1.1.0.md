@@ -1,5 +1,7 @@
 # Local Desktop Commander v1.1.0 — Discovery Hotfix
 
+> 历史补丁说明：本补丁修复已纳入 v1.1.1 正式发行包。现有 v1.1.1 用户无需单独安装此补丁；本文保留原始 v1.1.0 补丁的适用范围、安装方式和验收记录。
+
 This is a targeted offline hotfix for the official **Windows GUI Stable v1.1.0** release. It does not change the product version.
 
 ## What it fixes
