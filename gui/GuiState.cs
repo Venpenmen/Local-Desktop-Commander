@@ -85,12 +85,16 @@ public sealed class GuiState : INotifyPropertyChanged
             : Get("actual","state") == "starting" ? "正在等待服务就绪"
             : Get("actual","state") == "stopped" ? "等待启动"
             : Get("actual","state") == "unsafe" ? "实例状态异常，需要人工检查" : "状态尚未确认";
-    public string ToolCountHeadline => ProbeFresh
-        ? $"{ActualToolCount}/{ExpectedToolCount}"
+    public string ToolCountLabel => InspectionStatus == "catalog-only"
+        ? "本地引擎工具清单" : "可用工具 · 实际 / 预期";
+    public string ToolCountHeadline => InspectionStatus == "catalog-only"
+        ? $"{ActualToolCount} 项"
+        : ProbeFresh ? $"{ActualToolCount}/{ExpectedToolCount}"
         : $"—/{ExpectedToolCount}";
     public string ToolStatusShort => InspectionStatus switch
     {
-        "ok" => $"{(Get("actual","mode") == "terminal" ? "完整终端模式" : "文件模式")} · 清单一致",
+        "ok" => $"{(Get("actual","mode") == "terminal" ? "完整终端模式" : "文件模式")} · {(Get("instance","transport") == "openai" ? "远程清单一致" : "清单一致")}",
+        "catalog-only" => $"本地引擎清单 {ActualToolCount} 项 · 远程清单未验证",
         "mismatch" => "检测到工具差异，请查看工具管理",
         "failed" => "检测失败，请重新检测",
         "stale" => "结果过期，等待重新检测",
@@ -114,7 +118,7 @@ public sealed class GuiState : INotifyPropertyChanged
         ? "目标配置 · 尚未生效" : "当前生效的文件访问权限";
     public string ConnectionSummary =>
         $"本地引擎：{(Get("actual","state") == "running" && Get("readiness","local") == "True" ? "正常" : "未就绪")}  ·  " +
-        $"MCP：{(InspectionStatus == "ok" ? "正常" : InspectionStatus == "mismatch" ? "工具不一致" : InspectionStatus == "failed" ? "检测失败" : "未验证")}\n" +
+        $"MCP：{(InspectionStatus == "ok" ? (Get("instance","transport") == "openai" ? "远程清单一致" : "正常") : InspectionStatus == "catalog-only" ? "本地清单已发现 / 远程未验证" : InspectionStatus == "mismatch" ? "工具不一致" : InspectionStatus == "failed" ? "检测失败" : "未验证")}\n" +
         $"远程客户端：{RemoteClientDescription}";
     public string ActualDetails =>
         $"版本：{Get("actual","version") ?? "—"}  工具模式：{Get("actual","mode") ?? "—"}\n" +
@@ -177,7 +181,9 @@ public sealed class GuiState : INotifyPropertyChanged
         {
             var first = Get("actual","state") == "running" && Get("readiness","local") == "True" ? "正常"
                 : Get("actual","state") == "unsafe" ? "异常" : "未就绪";
-            var second = InspectionStatus == "ok" ? "正常"
+            var second = InspectionStatus == "ok"
+                ? (Get("instance","transport") == "openai" ? "远程工具清单一致" : "正常")
+                : InspectionStatus == "catalog-only" ? "本地引擎清单已发现（远程清单未验证）"
                 : InspectionStatus == "mismatch" ? "工具不一致"
                 : InspectionStatus == "failed" ? "检测失败" : "未验证";
             var third = Get("instance","transport") == "local-dev"
@@ -208,18 +214,20 @@ public sealed class GuiState : INotifyPropertyChanged
         lastInspectionError is not null && inspection is null ? "failed" :
         Probe("status") switch
         {
-            "ok" => "ok", "mismatch" => "mismatch",
+            "ok" => "ok", "mismatch" => "mismatch", "catalog-only" => "catalog-only",
             "unavailable" => "failed", _ => "unverified"
         };
-    public bool ProbeFresh => InspectionStatus is "ok" or "mismatch";
+    public bool ProbeFresh => InspectionStatus is "ok" or "mismatch" or "catalog-only";
     public string ExpectedToolCount =>
         ProbeFresh ? Probe("counts","expected") ?? "—" : Get("readiness","expectedTools") ?? "—";
     public string ActualToolCount => ProbeFresh ? Probe("counts","actual") ?? "—" : "未检测";
     public string ToolDiff =>
-        ProbeFresh ? $"缺失 {ProbeArray("missing").Length} 项 · 额外 {ProbeArray("extra").Length} 项" : "未验证差异";
+        InspectionStatus == "catalog-only" ? "远程工具清单未提供，未进行差异比较"
+        : ProbeFresh ? $"缺失 {ProbeArray("missing").Length} 项 · 额外 {ProbeArray("extra").Length} 项" : "未验证差异";
     public string ToolSummary => InspectionStatus switch
     {
-        "ok" => "工具名称与数量一致",
+        "ok" => Get("instance","transport") == "openai" ? "远程工具名称与数量一致" : "工具名称与数量一致",
+        "catalog-only" => "本地引擎工具清单已发现；Tunnel 未提供完整远程清单",
         "mismatch" => "工具集合存在差异",
         "failed" => $"工具发现失败：{lastInspectionError ?? Probe("error") ?? "未知"}",
         "stale" => "检测结果已过期，请重新检测",
@@ -228,7 +236,9 @@ public sealed class GuiState : INotifyPropertyChanged
     public string ToolCheckedAt => ProbeFresh
         ? (DateTimeOffset.TryParse(Probe("checkedUtc"), out var t)
             ? t.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") : "未知") : "未检测";
-    public string ToolDescription => $"预期 {ExpectedToolCount} · 实际 {ActualToolCount} · {ToolDiff}";
+    public string ToolDescription => InspectionStatus == "catalog-only"
+        ? $"本地引擎 {ActualToolCount} 项 · Tunnel 远程快照未提供"
+        : $"预期 {ExpectedToolCount} · 实际 {ActualToolCount} · {ToolDiff}";
     private string[] ProbeArray(string name)
     {
         if (!inspection.HasValue || !inspection.Value.TryGetProperty(name, out var a) ||
@@ -288,6 +298,7 @@ public sealed class GuiState : INotifyPropertyChanged
         !Fresh ? "状态过期：重新读取管理状态后再诊断。" :
         InspectionStatus == "mismatch" ? "MCP 工具名称不一致：核查当前运行模式与工具清单。" :
         InspectionStatus == "failed" ? "MCP 发现失败：确认本地端口与服务就绪，再手动重试。" :
-        InspectionStatus == "ok" ? "本地引擎与 MCP 发现通过；远程客户端仍需实际验证。" :
+        InspectionStatus == "catalog-only" ? "已从同版本本地引擎取得真实工具清单；Tunnel 快照不完整，远程工具发现仍未验证。" :
+        InspectionStatus == "ok" ? (Get("instance","transport") == "openai" ? "本地引擎与远程 MCP 工具清单一致；远程客户端身份仍需独立验证。" : "本地引擎与 MCP 发现通过；远程客户端仍需实际验证。") :
         "尚未完成 MCP 协议诊断。";
 }
