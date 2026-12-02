@@ -1,5 +1,12 @@
 # 更新记录
 
+## v1.1.0 — HOTFIX-DISCOVERY（2026-12-02）
+
+- 修复 OpenAI hosted / stdio 模式下 Tunnel 工具快照不完整时 GUI 无法展示本地真实工具清单的问题；新增明确的 catalog-only 状态，区分本地引擎清单与远程清单证据。
+- 通过同版本 MCP 引擎真实执行 initialize / tools/list 获取工具名称，不硬编码工具数；完整 Tunnel 快照仍按原逻辑比较。
+- 提供独立离线补丁包，仅替换 GUI EXE 与 mcp-inspect 诊断脚本；带版本/哈希门禁、精确备份、幂等识别及失败回滚。
+- H3/H5 定向测试、H6 正式安装及 H7 真实运行验收完成；官方客户端身份仍不由本地审计记录单独认证。
+
 ## v1.1.0 — Windows GUI Stable（2026-12-01）
 
 - 正式集成 B7.8 GUI 与 develop 公共管理基线；保留 ChatGPT OpenAI Stable、标准 stdio、14/21 工具及 Restricted/Full 权限；Gemini 仍为独立 Beta。

@@ -37,7 +37,7 @@ var success = Json(new {
 });
 Check(vm.ApplyInspection(success,vm.InspectionKey), "current hosted instance accepts observation");
 Check(vm.ProbeFresh && vm.ToolCountHeadline=="21/21" && vm.Tools.Count==21, "observed catalog drives all 21 tools");
-Check(vm.LayerDetails.Contains("L2 MCP 协议：正常") &&
+Check(vm.LayerDetails.Contains("L2 MCP 协议：远程工具清单一致") &&
       vm.LayerDetails.Contains("L3 公网传输：控制平面正常"), "hosted L2 and L3 derive from evidence");
 Check(vm.LayerDetails.Contains("工具调用记录") && vm.LayerDetails.Contains("客户端身份未验证") &&
       !vm.LayerDetails.Contains("L4 远程客户端：已验证"), "audit is never misrepresented as remote client verification");
@@ -54,7 +54,41 @@ var mismatch=Json(new {schema=1,status="mismatch",actual=names.Take(14).ToArray(
     fileCatalog=files,missing=terminal,extra=Array.Empty<string>(),counts=new {actual=14,expected=21}});
 Check(vm.ApplyInspection(mismatch,vm.InspectionKey) && vm.InspectionStatus=="mismatch" &&
       vm.ToolCountHeadline=="14/21", "mismatched hosted catalog is explicitly visible");
-Console.WriteLine("B78_HOSTED_VIEWMODEL_PASS 11");
+var catalogVm = new GuiState();
+catalogVm.Apply(Json(State()));
+var catalogOnly = Json(new {
+    schema=1,status="catalog-only",discoverySource="local-engine",
+    remoteCatalogStatus="incomplete",actual=names,expected=names,fileCatalog=files,
+    missing=Array.Empty<string>(),extra=Array.Empty<string>(),
+    counts=new {actual=21,expected=21},checkedUtc="2026-12-02T00:00:00Z",
+    layers=new {engine="ready",mcp="catalog-only",transport="ready",client="unverified"},
+    control=new {mcpObservedCount=0,mcpObservedComplete=false}
+});
+Check(catalogVm.ApplyInspection(catalogOnly,catalogVm.InspectionKey) &&
+      catalogVm.InspectionStatus=="catalog-only" && catalogVm.ProbeFresh,
+      "local engine catalog has an explicit catalog-only state");
+Check(catalogVm.ToolCountLabel=="本地引擎工具清单" &&
+      catalogVm.ToolCountHeadline=="21 项" && catalogVm.Tools.Count==21,
+      "catalog-only renders real local tool names without claiming remote discovery");
+Check(catalogVm.ToolDiff.Contains("未进行差异比较") &&
+      catalogVm.ToolSummary.Contains("远程清单") &&
+      catalogVm.DiagnosticsAdvice.Contains("远程工具发现仍未验证"),
+      "catalog-only clearly disclaims remote catalog and comparison");
+Check(catalogVm.LayerDetails.Contains("本地引擎清单已发现（远程清单未验证）") &&
+      catalogVm.LayerDetails.Contains("L4 远程客户端：未验证"),
+      "catalog-only preserves independent L2 and L4 evidence boundaries");
+Console.WriteLine("B78_HOSTED_VIEWMODEL_PASS 15");
+var localState = JsonNode.Parse(JsonSerializer.Serialize(State()))!;
+localState["instance"]!["transport"] = "local-dev";
+var localVm = new GuiState();
+localVm.Apply(Json(localState));
+Check(localVm.ApplyInspection(success,localVm.InspectionKey) &&
+      localVm.ToolStatusShort.Contains("清单一致") &&
+      !localVm.ToolStatusShort.Contains("远程清单") &&
+      localVm.LayerDetails.Contains("L2 MCP 协议：正常") &&
+      localVm.ToolSummary=="工具名称与数量一致",
+      "local-dev discovery wording remains local and does not claim remote discovery");
+Console.WriteLine("LOCALDEV_DISCOVERY_WORDING_PASS 1");
 if (args.Length > 0)
 {
     // Read-only integration with the user's separate running RC, never mutate it.
