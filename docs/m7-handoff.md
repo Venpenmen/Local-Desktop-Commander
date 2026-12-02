@@ -1,5 +1,7 @@
 # M7 development handoff
 
+> 历史交接文档：本文记录 M7 初期两条开发线的启动条件和初始状态，不代表当前进度。当前 M7-A、M7-B 已完成；Gemini 网页端四模式真实验收已通过，状态为 BETA / MAINTENANCE ONLY。当前正式版本为 v1.1.1，最新状态以根目录 [ROADMAP](../ROADMAP.md)、[README](../README.md) 及各专项验收记录为准。
+
 Use the shared management API v1 as the starting point for both branches. Read [the management API](management-api.md), [transport contracts](transport-extensions.md) and [management operations](management.md). Use independent worktrees and an isolated profile, runtime and LOCALAPPDATA. Run `node tests/m7-management.mjs` for the management contract and `powershell -ExecutionPolicy Bypass -File scripts/verify.ps1` for isolated engine smoke tests after building. Preserve the release deployment and its process, secrets, Git branch and tag.
 
 ## GUI line
