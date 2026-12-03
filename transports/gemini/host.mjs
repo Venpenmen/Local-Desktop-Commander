@@ -28,7 +28,7 @@ function restrictFileAcl(file) {
       ? `${process.env.USERDOMAIN}\\${process.env.USERNAME}`
       : process.env.USERNAME;
     if (!user) return;
-    execFileSync(icacls, [file, '/inheritance:r', '/grant:r', `${user}:(R,W)`, 'SYSTEM:(F)'], {
+    execFileSync(icacls, [file, '/inheritance:r', '/grant:r', `${user}:(M)`, 'SYSTEM:(F)'], {
       windowsHide: true, stdio: 'ignore', timeout: 8000
     });
   } catch { /* best-effort ACL hardening; file remains inside user-owned runtime */ }
@@ -84,6 +84,8 @@ async function main() {
 
   let server = null;
   let shuttingDown = false;
+  let shutdownStarted = false;
+  let controlBusy = false;
 
   const cleanupFiles = () => {
     for (const file of [hostFile, tokenFile]) {
@@ -92,7 +94,8 @@ async function main() {
   };
 
   const shutdown = async (exitCode = 0) => {
-    if (shuttingDown) return;
+    if (shutdownStarted) return;
+    shutdownStarted = true;
     shuttingDown = true;
     try {
       if (server) {
@@ -107,6 +110,14 @@ async function main() {
 
   process.on('SIGINT', () => { void shutdown(0); });
   process.on('SIGTERM', () => { void shutdown(0); });
+  process.on('uncaughtException', error => {
+    try { process.stderr.write(`UNCAUGHT_EXCEPTION: ${String(error?.message ?? error)}\n`); } catch {}
+    void shutdown(1);
+  });
+  process.on('unhandledRejection', reason => {
+    try { process.stderr.write(`UNHANDLED_REJECTION: ${String(reason?.message ?? reason)}\n`); } catch {}
+    void shutdown(1);
+  });
 
   try {
     await runner.start({ oauth: opts.oauth, tunnel: opts.tunnel });
@@ -116,20 +127,27 @@ async function main() {
       if (!tokenMatches(controlToken, req.headers.authorization)) {
         return sendJson(res, 401, { ok: false, error: 'UNAUTHORIZED' });
       }
+      if (shuttingDown) {
+        return sendJson(res, 409, { ok: false, error: 'HOST_STOPPING' });
+      }
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      if (req.method === 'GET' && url.pathname === '/status') {
+        return sendJson(res, 200, {
+          ok: true,
+          status: runner.status,
+          host: {
+            pid: process.pid,
+            startedUtc,
+            oauth: opts.oauth,
+            tunnel: opts.tunnel
+          }
+        });
+      }
+      if (controlBusy) {
+        return sendJson(res, 409, { ok: false, error: 'BUSY' });
+      }
+      controlBusy = true;
       try {
-        if (req.method === 'GET' && url.pathname === '/status') {
-          return sendJson(res, 200, {
-            ok: true,
-            status: runner.status,
-            host: {
-              pid: process.pid,
-              startedUtc,
-              oauth: opts.oauth,
-              tunnel: opts.tunnel
-            }
-          });
-        }
         if (req.method === 'POST' && url.pathname === '/tunnel/check') {
           if (!runner.tunnel) return sendJson(res, 409, { ok: false, error: 'TUNNEL_NOT_RUNNING' });
           const verified = await runner.tunnel.recheck();
@@ -156,6 +174,7 @@ async function main() {
           return sendJson(res, 200, { ok: true, result: runner.gateway.revokeAll() });
         }
         if (req.method === 'POST' && url.pathname === '/shutdown') {
+          shuttingDown = true;
           sendJson(res, 200, { ok: true, stopping: true });
           setImmediate(() => { void shutdown(0); });
           return;
@@ -163,6 +182,8 @@ async function main() {
         return sendJson(res, 404, { ok: false, error: 'UNKNOWN_ROUTE' });
       } catch (error) {
         return sendJson(res, 400, { ok: false, error: String(error?.message ?? 'OPERATION_FAILED') });
+      } finally {
+        controlBusy = false;
       }
     });
 

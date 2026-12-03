@@ -53,7 +53,7 @@ async function main() {
         result = runner.status.fileAccess;
         break;
       case 'config.set': {
-        if (args.revision && args.revision !== runner.status.fileAccess.revision) {
+        if (typeof args.revision !== 'string' || !args.revision || args.revision !== runner.status.fileAccess.revision) {
           throw Error('REVISION_CONFLICT');
         }
         const { revision, confirmed, riskAcknowledged, ...target } = args;
@@ -70,7 +70,7 @@ async function main() {
         result = { ...runner.tunnelConfig, revision: runner.status.connection.tunnelConfigRevision };
         break;
       case 'tunnel.provider.set': {
-        if (args.revision && args.revision !== runner.status.connection.tunnelConfigRevision) {
+        if (typeof args.revision !== 'string' || !args.revision || args.revision !== runner.status.connection.tunnelConfigRevision) {
           throw Error('REVISION_CONFLICT');
         }
         if (args.resetAuth === true && args.riskAcknowledged !== true) {

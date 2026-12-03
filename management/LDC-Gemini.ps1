@@ -245,79 +245,141 @@ function Get-LdcGeminiDescriptor {
     }
 }
 
-function Start-LdcGemini {
-    param($Arguments)
-    Invoke-LdcGeminiLocked {
-        $obs = Get-LdcGeminiObservation
-        if ($obs.State -eq 'unsafe') { throw "OPERATION_FAILED" }
-        if ($obs.State -eq 'running') { return (Get-LdcGeminiSnapshot) }
-
-        $cfg = Invoke-LdcGeminiAdmin 'config.get'
-        $elevated = ($cfg.target.accessMode -eq 'full') -or ($cfg.target.toolMode -eq 'terminal')
-        if ($elevated -and $Arguments.riskAcknowledged -ne $true) {
-            throw 'ELEVATED_CONFIRMATION_REQUIRED'
-        }
-
-        Assert-LdcPlainPath $script:GeminiHostScript
-        $node = Get-LdcGeminiNodePath
-        $null = [IO.Directory]::CreateDirectory($script:GeminiRuntimeDir)
-
-        $argList = @(
-            ('"{0}"' -f $script:GeminiHostScript),
-            '--runtime', ('"{0}"' -f $script:GeminiRuntimeDir),
-            '--instance', $script:GeminiInstanceId
-        )
-        if ($Arguments.oauth -eq $true) { $argList += '--oauth' }
-        if ($Arguments.tunnel -eq $true) { $argList += '--tunnel' }
-
-        $proc = Start-Process -FilePath $node -ArgumentList $argList -WorkingDirectory $script:GeminiPackageDir -WindowStyle Hidden -PassThru
-        try {
-            $deadline = [datetime]::UtcNow.AddSeconds(25)
-            do {
-                if ($proc.HasExited) {
-                    Write-LdcEvent 'gemini-start-failed' 'gemini' ([string]$cfg.target.toolMode) $proc.Id ([int]$proc.ExitCode)
-                    throw 'OPERATION_FAILED'
-                }
-                $cur = Get-LdcGeminiObservation
-                if ($cur.State -eq 'running' -and $cur.Pid -eq $proc.Id) {
-                    Write-LdcEvent 'gemini-started' 'gemini' ([string]$cfg.target.toolMode) $proc.Id 0
-                    return (Get-LdcGeminiSnapshot)
-                }
-                Start-Sleep -Milliseconds 250
-            } while ([datetime]::UtcNow -lt $deadline)
-            throw 'OPERATION_FAILED'
-        } finally {
-            $proc.Dispose()
+function Clear-LdcGeminiStaleHostFiles {
+    $instanceDir = Join-Path $script:GeminiRuntimeDir $script:GeminiInstanceId
+    foreach ($name in 'host.json', 'host-token.txt') {
+        $p = Join-Path $instanceDir $name
+        if (Test-Path -LiteralPath $p -PathType Leaf) {
+            Assert-LdcPlainPath $p
+            try { [IO.File]::Delete($p) } catch [IO.FileNotFoundException] {}
         }
     }
 }
 
-function Stop-LdcGemini {
-    Invoke-LdcGeminiLocked {
-        $obs = Get-LdcGeminiObservation
-        if ($obs.State -eq 'stopped') { return (Get-LdcGeminiSnapshot) }
-        if ($obs.State -ne 'running') { throw 'OPERATION_FAILED' }
-
-        try { $owned = Get-Process -Id $obs.Pid -ErrorAction Stop } catch { return (Get-LdcGeminiSnapshot) }
-        try {
-            $null = $owned.Handle
-            try {
-                $null = Invoke-LdcGeminiHostHttp -Port $obs.Port -Token $obs.Token -Method 'POST' -Path '/shutdown' -TimeoutMs 5000
-            } catch {}
-
-            if (!$owned.WaitForExit(8000)) {
-                $recheck = Get-LdcGeminiObservation
-                if (!$owned.HasExited -and $recheck.Pid -eq $obs.Pid -and $recheck.Birth -eq $obs.Birth) {
-                    & (Join-Path $env:SystemRoot 'System32\taskkill.exe') /PID $owned.Id /T /F | Out-Null
-                    if (!$owned.WaitForExit(6000)) { throw 'OPERATION_FAILED' }
-                }
-            }
-            Write-LdcEvent 'gemini-stopped' 'gemini' 'files' $obs.Pid 0
-            return (Get-LdcGeminiSnapshot)
-        } finally {
-            $owned.Dispose()
-        }
+function Start-LdcGeminiCore {
+    param($Arguments)
+    $obs = Get-LdcGeminiObservation
+    if ($obs.State -eq 'unsafe') { throw 'OPERATION_FAILED' }
+    if ($obs.State -eq 'running') { return (Get-LdcGeminiSnapshot) }
+    if ($obs.State -eq 'stopped' -and $obs.Reason -eq 'stale-host-file') {
+        Clear-LdcGeminiStaleHostFiles
     }
+
+    $cfg = Invoke-LdcGeminiAdmin 'config.get'
+    $elevated = ($cfg.target.accessMode -eq 'full') -or ($cfg.target.toolMode -eq 'terminal')
+    if ($elevated -and $Arguments.riskAcknowledged -ne $true) {
+        throw 'ELEVATED_CONFIRMATION_REQUIRED'
+    }
+
+    $timeoutSec = 25
+    if ($null -ne $Arguments.startupTimeoutSeconds) {
+        $parsed = [int]$Arguments.startupTimeoutSeconds
+        if ($parsed -ge 1 -and $parsed -le 60) { $timeoutSec = $parsed }
+    }
+
+    Assert-LdcPlainPath $script:GeminiHostScript
+    $node = Get-LdcGeminiNodePath
+    $instanceDir = Join-Path $script:GeminiRuntimeDir $script:GeminiInstanceId
+    $null = [IO.Directory]::CreateDirectory($instanceDir)
+    $stderrFile = Join-Path $instanceDir 'host-startup.err'
+    Assert-LdcPlainPath $stderrFile
+    if (Test-Path -LiteralPath $stderrFile -PathType Leaf) { [IO.File]::Delete($stderrFile) }
+
+    $argList = @(
+        ('"{0}"' -f $script:GeminiHostScript),
+        '--runtime', ('"{0}"' -f $script:GeminiRuntimeDir),
+        '--instance', $script:GeminiInstanceId
+    )
+    if ($Arguments.oauth -eq $true) { $argList += '--oauth' }
+    if ($Arguments.tunnel -eq $true) { $argList += '--tunnel' }
+
+    $proc = Start-Process -FilePath $node -ArgumentList $argList -WorkingDirectory $script:GeminiPackageDir -WindowStyle Hidden -RedirectStandardError $stderrFile -PassThru
+    try {
+        $wmi = Get-LdcProcess $proc.Id
+        $procBirth = if ($wmi) { Get-LdcBirth $wmi } else { 0 }
+        $deadline = [datetime]::UtcNow.AddSeconds($timeoutSec)
+        do {
+            if ($proc.HasExited) {
+                $exitCode = [int]$proc.ExitCode
+                Write-LdcEvent 'gemini-start-failed' 'gemini' ([string]$cfg.target.toolMode) $proc.Id $exitCode
+                $errCode = 'OPERATION_FAILED'
+                if (Test-Path -LiteralPath $stderrFile -PathType Leaf) {
+                    $firstLine = ([IO.File]::ReadAllText($stderrFile) -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
+                    if ($firstLine -and $firstLine.Trim() -cmatch '^[A-Z0-9_]{3,64}$') {
+                        $errCode = $firstLine.Trim()
+                    }
+                }
+                if ((Get-LdcGeminiObservation).Reason -eq 'stale-host-file') { Clear-LdcGeminiStaleHostFiles }
+                throw $errCode
+            }
+            $cur = Get-LdcGeminiObservation
+            if ($cur.State -eq 'running' -and $cur.Pid -eq $proc.Id) {
+                Write-LdcEvent 'gemini-started' 'gemini' ([string]$cfg.target.toolMode) $proc.Id 0
+                return (Get-LdcGeminiSnapshot)
+            }
+            Start-Sleep -Milliseconds 250
+        } while ([datetime]::UtcNow -lt $deadline)
+
+        # Startup timed out: reclaim the stalled process tree after verifying PID + Birth.
+        if (!$proc.HasExited) {
+            $liveProc = Get-LdcProcess $proc.Id
+            if ($liveProc -and ($procBirth -eq 0 -or (Get-LdcBirth $liveProc) -eq $procBirth)) {
+                & (Join-Path $env:SystemRoot 'System32\taskkill.exe') /PID $proc.Id /T /F | Out-Null
+                $null = $proc.WaitForExit(6000)
+            }
+        }
+        $after = Get-LdcGeminiObservation
+        if ($after.State -eq 'stopped' -and $after.Reason -eq 'stale-host-file') {
+            Clear-LdcGeminiStaleHostFiles
+        }
+        Write-LdcEvent 'gemini-start-timeout' 'gemini' ([string]$cfg.target.toolMode) $proc.Id 1
+        throw 'GEMINI_START_TIMEOUT'
+    } finally {
+        $proc.Dispose()
+    }
+}
+
+function Stop-LdcGeminiCore {
+    $obs = Get-LdcGeminiObservation
+    if ($obs.State -eq 'stopped') {
+        if ($obs.Reason -eq 'stale-host-file') { Clear-LdcGeminiStaleHostFiles }
+        return (Get-LdcGeminiSnapshot)
+    }
+    if ($obs.State -ne 'running') { throw 'OPERATION_FAILED' }
+
+    try { $owned = Get-Process -Id $obs.Pid -ErrorAction Stop } catch {
+        Clear-LdcGeminiStaleHostFiles
+        return (Get-LdcGeminiSnapshot)
+    }
+    try {
+        $null = $owned.Handle
+        try {
+            $null = Invoke-LdcGeminiHostHttp -Port $obs.Port -Token $obs.Token -Method 'POST' -Path '/shutdown' -TimeoutMs 5000
+        } catch {}
+
+        if (!$owned.WaitForExit(8000)) {
+            $recheck = Get-LdcGeminiObservation
+            if (!$owned.HasExited -and $recheck.Pid -eq $obs.Pid -and $recheck.Birth -eq $obs.Birth) {
+                & (Join-Path $env:SystemRoot 'System32\taskkill.exe') /PID $owned.Id /T /F | Out-Null
+                if (!$owned.WaitForExit(6000)) { throw 'OPERATION_FAILED' }
+            }
+        }
+        # Process handle confirmed exited; clean any remaining host metadata files immediately.
+        Clear-LdcGeminiStaleHostFiles
+        Write-LdcEvent 'gemini-stopped' 'gemini' 'files' $obs.Pid 0
+        return (Get-LdcGeminiSnapshot)
+    } finally {
+        $owned.Dispose()
+    }
+}
+
+function Start-LdcGemini {
+    param($Arguments)
+    Invoke-LdcGeminiLocked { Start-LdcGeminiCore $Arguments }
+}
+
+function Stop-LdcGemini {
+    Invoke-LdcGeminiLocked { Stop-LdcGeminiCore }
 }
 
 function Invoke-LdcGeminiOperation {
@@ -348,11 +410,18 @@ function Invoke-LdcGeminiOperation {
         'gemini.start' { return (Start-LdcGemini $Arguments) }
         'gemini.stop' { return (Stop-LdcGemini) }
         'gemini.restart' {
-            $obs = Get-LdcGeminiObservation
-            $oauth = if ($null -ne $Arguments.oauth) { $Arguments.oauth -eq $true } elseif ($obs.HostInfo) { $obs.HostInfo.oauth -eq $true } else { $false }
-            $tunnel = if ($null -ne $Arguments.tunnel) { $Arguments.tunnel -eq $true } elseif ($obs.HostInfo) { $obs.HostInfo.tunnel -eq $true } else { $false }
-            $null = Stop-LdcGemini
-            return (Start-LdcGemini @{ oauth=$oauth; tunnel=$tunnel; riskAcknowledged=($Arguments.riskAcknowledged -eq $true) })
+            return (Invoke-LdcGeminiLocked {
+                $obs = Get-LdcGeminiObservation
+                $oauth = if ($null -ne $Arguments.oauth) { $Arguments.oauth -eq $true } elseif ($obs.HostInfo) { $obs.HostInfo.oauth -eq $true } else { $false }
+                $tunnel = if ($null -ne $Arguments.tunnel) { $Arguments.tunnel -eq $true } elseif ($obs.HostInfo) { $obs.HostInfo.tunnel -eq $true } else { $false }
+                $null = Stop-LdcGeminiCore
+                Start-LdcGeminiCore @{
+                    oauth = $oauth
+                    tunnel = $tunnel
+                    riskAcknowledged = ($Arguments.riskAcknowledged -eq $true)
+                    startupTimeoutSeconds = $Arguments.startupTimeoutSeconds
+                }
+            })
         }
         'gemini.tunnel.capabilities' { return (Invoke-LdcGeminiAdmin 'tunnel.capabilities') }
         'gemini.tunnel.provider.get' { return (Invoke-LdcGeminiAdmin 'tunnel.provider.get') }
@@ -378,32 +447,40 @@ function Invoke-LdcGeminiOperation {
             })
         }
         'gemini.tunnel.check' {
-            $obs = Get-LdcGeminiObservation
-            if ($obs.State -ne 'running') { throw 'OPERATION_FAILED' }
-            $res = Invoke-LdcGeminiHostHttp -Port $obs.Port -Token $obs.Token -Method 'POST' -Path '/tunnel/check' -TimeoutMs 15000
-            return $res.result
+            return (Invoke-LdcGeminiLocked {
+                $obs = Get-LdcGeminiObservation
+                if ($obs.State -ne 'running') { throw 'TUNNEL_NOT_RUNNING' }
+                $res = Invoke-LdcGeminiHostHttp -Port $obs.Port -Token $obs.Token -Method 'POST' -Path '/tunnel/check' -TimeoutMs 15000
+                $res.result
+            })
         }
         'gemini.oauth.status' {
             $snap = Get-LdcGeminiSnapshot
             return $snap.connection
         }
         'gemini.oauth.register' {
-            $obs = Get-LdcGeminiObservation
-            if ($obs.State -ne 'running') { throw 'OPERATION_FAILED' }
-            $res = Invoke-LdcGeminiHostHttp -Port $obs.Port -Token $obs.Token -Method 'POST' -Path '/oauth/register' -Body @{ callbackUrl = [string]$Arguments.callbackUrl } -TimeoutMs 8000
-            return $res.result
+            return (Invoke-LdcGeminiLocked {
+                $obs = Get-LdcGeminiObservation
+                if ($obs.State -ne 'running') { throw 'OAUTH_GATEWAY_NOT_RUNNING' }
+                $res = Invoke-LdcGeminiHostHttp -Port $obs.Port -Token $obs.Token -Method 'POST' -Path '/oauth/register' -Body @{ callbackUrl = [string]$Arguments.callbackUrl } -TimeoutMs 8000
+                $res.result
+            })
         }
         'gemini.oauth.arm' {
-            $obs = Get-LdcGeminiObservation
-            if ($obs.State -ne 'running') { throw 'OPERATION_FAILED' }
-            $res = Invoke-LdcGeminiHostHttp -Port $obs.Port -Token $obs.Token -Method 'POST' -Path '/oauth/arm' -TimeoutMs 8000
-            return $res.result
+            return (Invoke-LdcGeminiLocked {
+                $obs = Get-LdcGeminiObservation
+                if ($obs.State -ne 'running') { throw 'OAUTH_GATEWAY_NOT_RUNNING' }
+                $res = Invoke-LdcGeminiHostHttp -Port $obs.Port -Token $obs.Token -Method 'POST' -Path '/oauth/arm' -TimeoutMs 8000
+                $res.result
+            })
         }
         'gemini.oauth.revoke' {
-            $obs = Get-LdcGeminiObservation
-            if ($obs.State -ne 'running') { throw 'OPERATION_FAILED' }
-            $res = Invoke-LdcGeminiHostHttp -Port $obs.Port -Token $obs.Token -Method 'POST' -Path '/oauth/revoke' -TimeoutMs 8000
-            return $res.result
+            return (Invoke-LdcGeminiLocked {
+                $obs = Get-LdcGeminiObservation
+                if ($obs.State -ne 'running') { throw 'OAUTH_GATEWAY_NOT_RUNNING' }
+                $res = Invoke-LdcGeminiHostHttp -Port $obs.Port -Token $obs.Token -Method 'POST' -Path '/oauth/revoke' -TimeoutMs 8000
+                $res.result
+            })
         }
         'gemini.logs' { return (Invoke-LdcGeminiAdmin 'logs' $Arguments) }
         default { throw 'UNKNOWN_OPERATION' }
