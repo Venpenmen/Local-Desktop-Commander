@@ -235,6 +235,10 @@
                 Padding="20,12">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="ChatGPT" Click="SwitchToChatGpt_Click" Padding="10,5" MinWidth="78" Margin="0,0,6,0"
+                            ToolTip="{Binding DualChannelHeaderSummary}"/>
+                    <Button Content="Gemini" Click="SwitchToGemini_Click" Padding="10,5" MinWidth="78" Margin="0,0,14,0"
+                            IsEnabled="{Binding GeminiAvailable}" ToolTip="{Binding DualChannelHeaderSummary}"/>
                     <TextBlock Text="外观" Foreground="{DynamicResource TextSecondary}" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12"/>
                     <ComboBox x:Name="ThemeSelector" Width="112" SelectionChanged="ThemeSelector_Changed"
                               AutomationProperties.Name="外观主题">
@@ -245,7 +249,7 @@
                 </StackPanel>
                 <StackPanel>
                     <TextBlock Text="Local Desktop Commander" FontSize="20" FontWeight="SemiBold"/>
-                    <TextBlock Text="{Binding InstanceLabel}" FontSize="12"
+                    <TextBlock Text="{Binding DualChannelHeaderSummary}" FontSize="12"
                                Foreground="{DynamicResource TextSecondary}" Margin="0,3,0,0"/>
                 </StackPanel>
             </DockPanel>
@@ -798,6 +802,153 @@
                                     <TextBlock Text="{Binding TargetDetails}" FontSize="12"
                                                Foreground="{DynamicResource TextSecondary}"/>
                                 </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+            <TabItem x:Name="GeminiPageTab">
+                <TabItem.Header>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="✦" FontSize="17" Width="28"/>
+                        <TextBlock Text="Gemini 通道" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                    </StackPanel>
+                </TabItem.Header>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="20,18,20,12">
+                        <DockPanel Margin="0,0,0,14">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="公网探测" Click="GeminiTunnelCheck_Click" IsEnabled="{Binding GeminiCanStop}" Margin="0,0,8,0"/>
+                                <Button Content="刷新状态" Click="Refresh_Click" MinWidth="90"/>
+                            </StackPanel>
+                            <TextBlock Text="Gemini 网页端通道（双端独立隔离）" Style="{StaticResource PageTitle}" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="Gemini 服务状态" Style="{StaticResource Hint}"/>
+                                <TextBlock Text="{Binding GeminiActualState}" FontSize="26" FontWeight="SemiBold"
+                                           Foreground="{DynamicResource Accent}" Margin="0,4,0,2"/>
+                                <TextBlock Text="{Binding GeminiServiceSummary}" Foreground="{DynamicResource TextSecondary}"
+                                           FontSize="13" Margin="0,0,0,10"/>
+                                <WrapPanel Margin="0,0,0,10">
+                                    <CheckBox x:Name="GeminiEnableOAuth" Content="启用 OAuth/PKCE 网关" Margin="0,0,16,0" IsChecked="False"/>
+                                    <CheckBox x:Name="GeminiEnableTunnel" Content="启用公网隧道 (Cloudflare Named / ngrok)" IsChecked="False"/>
+                                </WrapPanel>
+                                <WrapPanel IsEnabled="{Binding GeminiCanOperate}">
+                                    <Button Content="启动 Gemini" Click="GeminiStart_Click" IsEnabled="{Binding GeminiCanStart}"
+                                            Style="{StaticResource PrimaryButton}"/>
+                                    <Button Content="停止 Gemini" Click="GeminiStop_Click" IsEnabled="{Binding GeminiCanStop}"/>
+                                    <Button Content="重启 Gemini" Click="GeminiRestart_Click" IsEnabled="{Binding GeminiCanStop}"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                        <UniformGrid Columns="2">
+                            <Border Style="{StaticResource Card}" Margin="0,0,6,12">
+                                <StackPanel>
+                                    <TextBlock Text="Gemini 可用工具" Style="{StaticResource Hint}"/>
+                                    <TextBlock Text="{Binding GeminiToolHeadline}" FontSize="24" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Accent}" Margin="0,5,0,0"/>
+                                    <TextBlock Text="复用原生 MCP stdio 14/21 工具组合" Style="{StaticResource Hint}" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}" Margin="6,0,0,12">
+                                <StackPanel>
+                                    <TextBlock Text="Gemini 独立文件权限" Style="{StaticResource Hint}"/>
+                                    <TextBlock Text="{Binding GeminiPermissionHeadline}" FontSize="24" FontWeight="SemiBold"
+                                               Margin="0,5,0,0"/>
+                                    <TextBlock Text="{Binding GeminiRootSummary}" Style="{StaticResource Hint}" Margin="0,4,0,0"/>
+                                </StackPanel>
+                            </Border>
+                        </UniformGrid>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="权限与工具模式配置（停止后可修改）" Style="{StaticResource SectionTitle}" Margin="0,0,0,8"/>
+                                <UniformGrid Columns="2" Margin="0,0,0,8">
+                                    <StackPanel Margin="0,0,8,0">
+                                        <TextBlock Text="文件访问权限" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                        <ComboBox x:Name="GeminiAccessMode" SelectedValuePath="Tag">
+                                            <ComboBoxItem Tag="restricted" Content="Restricted（仅限授权目录）"/>
+                                            <ComboBoxItem Tag="full" Content="Full（跨本机盘符 · 需确认）"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                    <StackPanel Margin="8,0,0,0">
+                                        <TextBlock Text="工具模式" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                        <ComboBox x:Name="GeminiToolMode" SelectedValuePath="Tag">
+                                            <ComboBoxItem Tag="files" Content="文件模式（14 项工具）"/>
+                                            <ComboBoxItem Tag="terminal" Content="完整终端模式（21 项 · 当前用户权限）"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                </UniformGrid>
+                                <TextBlock Text="Gemini 独立授权目录" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                <DockPanel Margin="0,0,0,10">
+                                    <Button DockPanel.Dock="Right" Content="浏览…" Click="GeminiBrowseRoot_Click" Margin="8,0,0,0"/>
+                                    <TextBox x:Name="GeminiRootPath"/>
+                                </DockPanel>
+                                <Button Content="保存 Gemini 权限与模式" Click="GeminiSaveConfig_Click" HorizontalAlignment="Left"
+                                        Style="{StaticResource PrimaryButton}" IsEnabled="{Binding GeminiCanStart}"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="公网隧道与独立 DPAPI 凭据" Style="{StaticResource SectionTitle}" Margin="0,0,0,6"/>
+                                <TextBlock Text="{Binding GeminiTunnelSummary}" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                <TextBlock Text="{Binding GeminiCredentialSummary}" Style="{StaticResource Hint}" Margin="0,0,0,10"/>
+                                <UniformGrid Columns="3" Margin="0,0,0,8">
+                                    <StackPanel Margin="0,0,6,0">
+                                        <TextBlock Text="隧道提供商" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                        <ComboBox x:Name="GeminiTunnelProvider" SelectedValuePath="Tag">
+                                            <ComboBoxItem Tag="cloudflare-named" Content="Cloudflare Named"/>
+                                            <ComboBoxItem Tag="ngrok" Content="ngrok"/>
+                                            <ComboBoxItem Tag="cloudflare-quick" Content="Cloudflare Quick"/>
+                                            <ComboBoxItem Tag="external-https" Content="External HTTPS"/>
+                                        </ComboBox>
+                                    </StackPanel>
+                                    <StackPanel Margin="3,0,3,0">
+                                        <TextBlock Text="固定 HTTPS Issuer" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                        <TextBox x:Name="GeminiTunnelIssuer" ToolTip="例如 https://gemini.example.org"/>
+                                    </StackPanel>
+                                    <StackPanel Margin="6,0,0,0">
+                                        <TextBlock Text="本地回环端口" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                        <TextBox x:Name="GeminiTunnelPort" Text="18767"/>
+                                    </StackPanel>
+                                </UniformGrid>
+                                <CheckBox x:Name="GeminiResetAuth" Content="更换 Issuer 时重置已有 OAuth 授权" Margin="0,0,0,8"/>
+                                <WrapPanel Margin="0,0,0,10" IsEnabled="{Binding GeminiCanStart}">
+                                    <Button Content="保存隧道配置" Click="GeminiSaveTunnel_Click" Style="{StaticResource PrimaryButton}"/>
+                                </WrapPanel>
+                                <TextBlock Text="隧道 Token（DPAPI 加密保存，不回显明文）" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                <DockPanel IsEnabled="{Binding GeminiCanStart}">
+                                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                                        <Button Content="保存 Token" Click="GeminiSaveCredential_Click"/>
+                                        <Button Content="清除 Token" Click="GeminiClearCredential_Click"/>
+                                    </StackPanel>
+                                    <PasswordBox x:Name="GeminiTunnelSecret" MinHeight="36" Padding="8,6"/>
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Text="OAuth / PKCE 授权管理" Style="{StaticResource SectionTitle}" Margin="0,0,0,6"/>
+                                <TextBlock Text="{Binding GeminiOAuthSummary}" Style="{StaticResource Hint}" Margin="0,0,0,8"/>
+                                <DockPanel Margin="0,0,0,8" IsEnabled="{Binding GeminiOAuthRunning}">
+                                    <Button DockPanel.Dock="Right" Content="注册回调" Click="GeminiOAuthRegister_Click" Margin="8,0,0,0"/>
+                                    <TextBox x:Name="GeminiOAuthCallback" ToolTip="粘贴 Gemini 页面提供的精确 Google OAuth 回调 URL"/>
+                                </DockPanel>
+                                <WrapPanel IsEnabled="{Binding GeminiOAuthRunning}">
+                                    <Button Content="一键预授权（5分钟）" Click="GeminiOAuthArm_Click" Style="{StaticResource PrimaryButton}"/>
+                                    <Button Content="撤销全部授权" Click="GeminiOAuthRevoke_Click"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <DockPanel Margin="0,0,0,8">
+                                    <Button DockPanel.Dock="Right" Content="拉取脱敏日志" Click="GeminiFetchLogs_Click" IsEnabled="{Binding GeminiAvailable}"/>
+                                    <TextBlock Text="Gemini 脱敏审计日志" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <TextBox x:Name="GeminiLogsBox" IsReadOnly="True" AcceptsReturn="True" Height="150"
+                                         VerticalScrollBarVisibility="Auto" FontFamily="Consolas" FontSize="12"
+                                         Text="点击右上角「拉取脱敏日志」查看最近 40 条 Gemini 审计事件。"/>
                             </StackPanel>
                         </Border>
                     </StackPanel>

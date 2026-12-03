@@ -1,37 +1,28 @@
 {
   "schema": 1,
   "id": "gemini",
-  "name": "Gemini OAuth / Cloudflare (Beta, independent)",
+  "name": "Gemini Web MCP Transport",
   "version": "0.2.0",
   "type": "transport",
   "core": "mcp-stdio",
   "management": 1,
-  "entry": "runner.mjs",
-  "dependencies": [
-    "nodejs"
-  ],
-  "permissions": [
-    "child-process",
-    "outbound-https"
-  ],
+  "entry": "management/LDC-Gemini.ps1",
+  "dependencies": ["node-runtime"],
+  "permissions": ["outbound-https", "child-process", "loopback-http"],
   "capabilities": [
-    "beta-standalone",
+    "detached-host",
     "oauth-pkce",
-    "named-tunnel",
-    "mcp-discovery"
+    "mcp-discovery",
+    "tunnel-cloudflare-named",
+    "tunnel-ngrok",
+    "tunnel-cloudflare-quick",
+    "tunnel-external-https"
   ],
   "configuration": {
-    "control": {
-      "type": "independent-cli",
-      "sharedManager": false
-    }
+    "accessMode": {"type": "enum", "values": ["restricted", "full"]},
+    "toolMode": {"type": "enum", "values": ["files", "terminal"]},
+    "tunnelProvider": {"type": "enum", "values": ["cloudflare-named", "ngrok", "cloudflare-quick", "external-https"]}
   },
-  "health": [
-    "local-status",
-    "public-tunnel"
-  ],
-  "lifecycle": [
-    "manual-start",
-    "manual-stop"
-  ]
+  "health": ["host-status", "local-mcp", "public-tunnel"],
+  "lifecycle": ["start", "stop", "restart", "oauth", "tunnel"]
 }

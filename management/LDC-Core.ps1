@@ -15,6 +15,7 @@ $script:Instance = Resolve-LdcInstance $script:Project
 . (Join-Path $PSScriptRoot 'LDC-LocalDev.ps1')
 $script:TaskPath = Join-Path $script:DataDir 'task.json'
 . (Join-Path $PSScriptRoot 'LDC-OpenAI.ps1')
+. (Join-Path $PSScriptRoot 'LDC-Gemini.ps1')
 . (Join-Path $PSScriptRoot 'LDC-Extensions.ps1')
 . (Join-Path $PSScriptRoot 'LDC-VersionPackages.ps1')
 
@@ -31,6 +32,13 @@ if ($script:Instance.transport -eq 'local-dev') {
     $script:LdcAdapters['local-dev'] = @{
         describe = { param($health) Get-LdcLocalDevDescriptor $health }
         launch = { param($version,$mode) Invoke-LdcLocalDevLaunch $version $mode }
+    }
+}
+
+if (Test-Path -LiteralPath $script:GeminiHostScript -PathType Leaf) {
+    $script:LdcAdapters['gemini'] = @{
+        describe = { param($health) Get-LdcGeminiDescriptor }
+        launch = { param($version,$mode) Start-LdcGemini @{} }
     }
 }
 

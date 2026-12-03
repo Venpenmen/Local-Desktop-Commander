@@ -1,0 +1,196 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createServer } from 'node:http';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { GeminiRunner } from './runner.mjs';
+import { writeAtomicJson } from './config.mjs';
+
+function parseArgs(argv) {
+  const opts = { runtime: null, instance: 'gemini-hosted', oauth: false, tunnel: false };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--runtime' && argv[i + 1]) { opts.runtime = resolve(argv[++i]); }
+    else if (a === '--instance' && argv[i + 1]) { opts.instance = argv[++i]; }
+    else if (a === '--oauth') { opts.oauth = true; }
+    else if (a === '--tunnel') { opts.tunnel = true; }
+  }
+  if (!opts.runtime) throw Error('RUNTIME_REQUIRED');
+  if (opts.tunnel) opts.oauth = true;
+  return opts;
+}
+
+function restrictFileAcl(file) {
+  if (process.platform !== 'win32') return;
+  try {
+    const icacls = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'icacls.exe');
+    const user = process.env.USERDOMAIN
+      ? `${process.env.USERDOMAIN}\\${process.env.USERNAME}`
+      : process.env.USERNAME;
+    if (!user) return;
+    execFileSync(icacls, [file, '/inheritance:r', '/grant:r', `${user}:(R,W)`, 'SYSTEM:(F)'], {
+      windowsHide: true, stdio: 'ignore', timeout: 8000
+    });
+  } catch { /* best-effort ACL hardening; file remains inside user-owned runtime */ }
+}
+
+function readJsonBody(req, limit = 65536) {
+  return new Promise((resolveBody, rejectBody) => {
+    let size = 0;
+    const chunks = [];
+    req.on('data', chunk => {
+      size += chunk.length;
+      if (size > limit) {
+        req.destroy();
+        rejectBody(Error('BODY_TOO_LARGE'));
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => {
+      if (chunks.length === 0) return resolveBody({});
+      try { resolveBody(JSON.parse(Buffer.concat(chunks).toString('utf8'))); }
+      catch { rejectBody(Error('INVALID_JSON')); }
+    });
+    req.on('error', rejectBody);
+  });
+}
+
+function tokenMatches(expected, header) {
+  if (typeof header !== 'string' || !header.startsWith('Bearer ')) return false;
+  const provided = Buffer.from(header.slice(7), 'utf8');
+  const actual = Buffer.from(expected, 'utf8');
+  if (provided.length !== actual.length) return false;
+  return timingSafeEqual(provided, actual);
+}
+
+function sendJson(res, statusCode, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
+    'Content-Length': Buffer.byteLength(body)
+  });
+  res.end(body);
+}
+
+async function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  const runner = new GeminiRunner(opts.runtime, { id: opts.instance, onEvent: () => {} });
+  const hostFile = join(runner.instance, 'host.json');
+  const tokenFile = join(runner.instance, 'host-token.txt');
+  const controlToken = randomBytes(32).toString('hex');
+  const startedUtc = new Date().toISOString();
+
+  let server = null;
+  let shuttingDown = false;
+
+  const cleanupFiles = () => {
+    for (const file of [hostFile, tokenFile]) {
+      try { if (existsSync(file)) unlinkSync(file); } catch {}
+    }
+  };
+
+  const shutdown = async (exitCode = 0) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    try {
+      if (server) {
+        server.closeAllConnections?.();
+        await new Promise(r => server.close(r));
+      }
+    } catch {}
+    try { await runner.stop(); } catch {}
+    cleanupFiles();
+    process.exit(exitCode);
+  };
+
+  process.on('SIGINT', () => { void shutdown(0); });
+  process.on('SIGTERM', () => { void shutdown(0); });
+
+  try {
+    await runner.start({ oauth: opts.oauth, tunnel: opts.tunnel });
+
+    server = createServer(async (req, res) => {
+      if (req.headers.origin) return sendJson(res, 403, { ok: false, error: 'ORIGIN_FORBIDDEN' });
+      if (!tokenMatches(controlToken, req.headers.authorization)) {
+        return sendJson(res, 401, { ok: false, error: 'UNAUTHORIZED' });
+      }
+      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+      try {
+        if (req.method === 'GET' && url.pathname === '/status') {
+          return sendJson(res, 200, {
+            ok: true,
+            status: runner.status,
+            host: {
+              pid: process.pid,
+              startedUtc,
+              oauth: opts.oauth,
+              tunnel: opts.tunnel
+            }
+          });
+        }
+        if (req.method === 'POST' && url.pathname === '/tunnel/check') {
+          if (!runner.tunnel) return sendJson(res, 409, { ok: false, error: 'TUNNEL_NOT_RUNNING' });
+          const verified = await runner.tunnel.recheck();
+          return sendJson(res, 200, { ok: true, result: { verified, ...runner.tunnel.status() } });
+        }
+        if (req.method === 'POST' && url.pathname === '/oauth/register') {
+          if (runner.status.connection.mode !== 'oauth') {
+            return sendJson(res, 409, { ok: false, error: 'OAUTH_GATEWAY_NOT_RUNNING' });
+          }
+          const body = await readJsonBody(req);
+          const registered = runner.gateway.registerManual(body.callbackUrl);
+          return sendJson(res, 200, { ok: true, result: { clientConfigured: true, updated: registered.updated } });
+        }
+        if (req.method === 'POST' && url.pathname === '/oauth/arm') {
+          if (runner.status.connection.mode !== 'oauth') {
+            return sendJson(res, 409, { ok: false, error: 'OAUTH_GATEWAY_NOT_RUNNING' });
+          }
+          return sendJson(res, 200, { ok: true, result: runner.gateway.armApproval() });
+        }
+        if (req.method === 'POST' && url.pathname === '/oauth/revoke') {
+          if (runner.status.connection.mode !== 'oauth') {
+            return sendJson(res, 409, { ok: false, error: 'OAUTH_GATEWAY_NOT_RUNNING' });
+          }
+          return sendJson(res, 200, { ok: true, result: runner.gateway.revokeAll() });
+        }
+        if (req.method === 'POST' && url.pathname === '/shutdown') {
+          sendJson(res, 200, { ok: true, stopping: true });
+          setImmediate(() => { void shutdown(0); });
+          return;
+        }
+        return sendJson(res, 404, { ok: false, error: 'UNKNOWN_ROUTE' });
+      } catch (error) {
+        return sendJson(res, 400, { ok: false, error: String(error?.message ?? 'OPERATION_FAILED') });
+      }
+    });
+
+    await new Promise((resolveListen, rejectListen) => {
+      server.once('error', rejectListen);
+      server.listen(0, '127.0.0.1', resolveListen);
+    });
+
+    const controlPort = server.address().port;
+    mkdirSync(runner.instance, { recursive: true });
+    writeFileSync(tokenFile, controlToken, { encoding: 'utf8', mode: 0o600 });
+    restrictFileAcl(tokenFile);
+    writeAtomicJson(hostFile, {
+      schema: 1,
+      runtime: opts.runtime,
+      instanceId: opts.instance,
+      pid: process.pid,
+      controlPort,
+      startedUtc,
+      oauth: opts.oauth,
+      tunnel: opts.tunnel
+    });
+  } catch (error) {
+    cleanupFiles();
+    try { await runner.stop(); } catch {}
+    process.stderr.write(String(error?.message ?? error) + '\n');
+    process.exit(1);
+  }
+}
+
+void main();

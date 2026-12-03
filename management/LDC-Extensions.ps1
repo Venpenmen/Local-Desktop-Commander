@@ -23,10 +23,10 @@
 function Get-LdcExtensions {
     $path = Join-Path $script:Project 'transports/openai/manifest.json'
     Read-LdcExtensionManifest $path 'builtin'
-    # Beta is metadata-only until the shared v1 manager has a vetted Gemini lifecycle.
-    # Never execute a transport merely because a manifest exists.
-    $beta = Join-Path $script:Project 'transports/gemini/manifest.json'
-    if (Test-Path -LiteralPath $beta -PathType Leaf) {
-        Read-LdcExtensionManifest $beta 'standalone-beta'
+    # Only mark Gemini executable when its vetted built-in adapter is registered in code.
+    $geminiManifest = Join-Path $script:Project 'transports/gemini/manifest.json'
+    if (Test-Path -LiteralPath $geminiManifest -PathType Leaf) {
+        $origin = if ($script:LdcAdapters -and $script:LdcAdapters.Contains('gemini')) { 'builtin' } else { 'standalone-beta' }
+        Read-LdcExtensionManifest $geminiManifest $origin
     }
 }

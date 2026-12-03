@@ -1,0 +1,411 @@
+﻿# Built-in trusted Gemini Web MCP Transport adapter for Local DC management API v1.
+# Reuses transports/gemini/ (runner, bridge, oauth-gateway, tunnel-manager, secret-store)
+# via a detached host process (host.mjs) and stateless offline admin helper (admin.mjs).
+
+$script:GeminiPackageDir = Join-Path $script:Project 'transports\gemini'
+$script:GeminiHostScript = Join-Path $script:GeminiPackageDir 'host.mjs'
+$script:GeminiAdminScript = Join-Path $script:GeminiPackageDir 'admin.mjs'
+$script:GeminiRuntimeDir = Join-Path $script:DataDir 'gemini'
+$script:GeminiInstanceId = 'gemini-' + $script:Instance.id
+
+function Invoke-LdcGeminiLocked {
+    param([scriptblock]$LockedAction)
+    $lock = New-Object Threading.Mutex($false, "Local\LDC-management-$($script:Instance.key)-gemini")
+    $locked = $false
+    try {
+        try { $locked = $lock.WaitOne(0) } catch [Threading.AbandonedMutexException] { $locked = $true }
+        if (!$locked) { throw 'BUSY' }
+        & $LockedAction
+    } finally {
+        if ($locked) { $lock.ReleaseMutex() }
+        $lock.Dispose()
+    }
+}
+
+function Get-LdcGeminiNodePath {
+    $cmd = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (!$cmd -or !$cmd.Source) { throw 'NODE_NOT_FOUND' }
+    $cmd.Source
+}
+
+function Invoke-LdcGeminiAdmin {
+    param([string]$Operation, $Arguments = $null)
+    Assert-LdcPlainPath $script:GeminiAdminScript
+    if (!(Test-Path -LiteralPath $script:GeminiAdminScript -PathType Leaf)) { throw 'GEMINI_ADAPTER_MISSING' }
+    $node = Get-LdcGeminiNodePath
+    $payload = @{
+        runtime = $script:GeminiRuntimeDir
+        instance = $script:GeminiInstanceId
+        operation = $Operation
+        arguments = $(if ($null -eq $Arguments) { @{} } else { $Arguments })
+    } | ConvertTo-Json -Compress -Depth 10
+
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $node
+    $psi.Arguments = '"' + $script:GeminiAdminScript + '"'
+    $psi.WorkingDirectory = $script:GeminiPackageDir
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardInput = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = $script:Utf8
+    $psi.StandardErrorEncoding = $script:Utf8
+
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    try {
+        $writer = New-Object System.IO.StreamWriter($proc.StandardInput.BaseStream, $script:Utf8)
+        $writer.WriteLine($payload)
+        $writer.Flush()
+        $writer.Close()
+        $stdout = $proc.StandardOutput.ReadToEnd()
+        $null = $proc.StandardError.ReadToEnd()
+        if (!$proc.WaitForExit(20000)) {
+            try { $proc.Kill() } catch {}
+            throw 'OPERATION_FAILED'
+        }
+    } finally {
+        $proc.Dispose()
+    }
+    if (!$stdout -or !$stdout.Trim()) { throw 'OPERATION_FAILED' }
+    $resp = $stdout.Trim() | ConvertFrom-Json
+    if (!$resp.ok) {
+        $code = [string]$resp.error
+        if ($code) { throw $code }
+        throw 'OPERATION_FAILED'
+    }
+    return $resp.result
+}
+
+function Invoke-LdcGeminiHostHttp {
+    param([int]$Port, [string]$Token, [string]$Method, [string]$Path, $Body = $null, [int]$TimeoutMs = 8000)
+    $url = "http://127.0.0.1:$Port$Path"
+    $req = [Net.HttpWebRequest]::Create($url)
+    $req.Method = $Method
+    $req.Proxy = $null
+    $req.AllowAutoRedirect = $false
+    $req.Timeout = $TimeoutMs
+    $req.ReadWriteTimeout = $TimeoutMs
+    $req.Headers.Add('Authorization', "Bearer $Token")
+    if ($null -ne $Body) {
+        $bytes = $script:Utf8.GetBytes(($Body | ConvertTo-Json -Compress -Depth 8))
+        $req.ContentType = 'application/json; charset=utf-8'
+        $req.ContentLength = $bytes.Length
+        $stream = $req.GetRequestStream()
+        try { $stream.Write($bytes, 0, $bytes.Length) } finally { $stream.Dispose() }
+    } elseif ($Method -eq 'POST') {
+        $req.ContentLength = 0
+    }
+    try {
+        $resp = $req.GetResponse()
+        try {
+            $reader = New-Object IO.StreamReader($resp.GetResponseStream(), $script:Utf8)
+            try { return ($reader.ReadToEnd() | ConvertFrom-Json) } finally { $reader.Dispose() }
+        } finally { $resp.Dispose() }
+    } catch [Net.WebException] {
+        if ($_.Exception.Response) {
+            try {
+                $reader = New-Object IO.StreamReader($_.Exception.Response.GetResponseStream(), $script:Utf8)
+                $errJson = $reader.ReadToEnd() | ConvertFrom-Json
+                if ($errJson.error) { throw [string]$errJson.error }
+            } catch {
+                if ($_.Exception.Message -and $_.Exception.Message -cmatch '^[A-Z0-9_]+$') { throw $_.Exception.Message }
+            }
+        }
+        throw 'OPERATION_FAILED'
+    }
+}
+
+function Get-LdcGeminiObservation {
+    $instanceDir = Join-Path $script:GeminiRuntimeDir $script:GeminiInstanceId
+    $hostFile = Join-Path $instanceDir 'host.json'
+    $tokenFile = Join-Path $instanceDir 'host-token.txt'
+
+    if (!(Test-Path -LiteralPath $hostFile -PathType Leaf)) {
+        return [pscustomobject]@{ State='stopped'; Pid=$null; Birth=$null; Port=$null; Token=$null; HostMeta=$null; LiveStatus=$null; Reason=$null }
+    }
+    try {
+        Assert-LdcPlainPath $hostFile
+        $meta = Read-LdcJson $hostFile
+        if (!$meta -or $meta.schema -ne 1 -or !$meta.pid -or !$meta.controlPort -or $meta.instanceId -cne $script:GeminiInstanceId) {
+            return [pscustomobject]@{ State='unsafe'; Reason='Gemini Host 元数据无效。'; Pid=$null; Birth=$null }
+        }
+        $proc = Get-LdcProcess ([int]$meta.pid)
+        if (!$proc) {
+            return [pscustomobject]@{ State='stopped'; Pid=$null; Birth=$null; Port=$null; Token=$null; HostMeta=$null; LiveStatus=$null; Reason='stale-host-file' }
+        }
+        $birth = Get-LdcBirth $proc
+        $exeName = if ($proc.ExecutablePath) { [IO.Path]::GetFileName($proc.ExecutablePath) } else { '' }
+        if ($exeName -ine 'node.exe') {
+            return [pscustomobject]@{ State='unsafe'; Reason='Gemini Host PID 对应进程不是 node.exe。'; Pid=[int]$meta.pid; Birth=$birth }
+        }
+        $args = @(Get-LdcTokens $proc.CommandLine)
+        $expectedHost = [IO.Path]::GetFullPath($script:GeminiHostScript)
+        $hasHostArg = $false
+        foreach ($tok in $args) {
+            try {
+                if ([IO.Path]::GetFullPath($tok) -ieq $expectedHost) { $hasHostArg = $true; break }
+            } catch {}
+        }
+        if (!$hasHostArg -or (Get-LdcFlag $args '--instance') -cne $script:GeminiInstanceId) {
+            return [pscustomobject]@{ State='unsafe'; Reason='Gemini Host 命令行归属不匹配。'; Pid=[int]$meta.pid; Birth=$birth }
+        }
+        $hostItem = Get-Item -LiteralPath $hostFile -Force
+        if ($hostItem.LastWriteTimeUtc.Ticks -lt $birth) {
+            return [pscustomobject]@{ State='unsafe'; Reason='Gemini Host 记录过期。'; Pid=[int]$meta.pid; Birth=$birth }
+        }
+        $owners = @(Get-LdcListenerOwners ([int]$meta.controlPort))
+        if ($owners.Count -ne 1 -or [int]$owners[0] -ne [int]$meta.pid) {
+            return [pscustomobject]@{ State='unsafe'; Reason='Gemini Host 控制端口监听者与 PID 不符。'; Pid=[int]$meta.pid; Birth=$birth }
+        }
+        Assert-LdcPlainPath $tokenFile
+        if (!(Test-Path -LiteralPath $tokenFile -PathType Leaf)) {
+            return [pscustomobject]@{ State='unsafe'; Reason='Gemini Host 控制密钥文件缺失。'; Pid=[int]$meta.pid; Birth=$birth }
+        }
+        $token = [IO.File]::ReadAllText($tokenFile).Trim()
+        $live = Invoke-LdcGeminiHostHttp -Port ([int]$meta.controlPort) -Token $token -Method 'GET' -Path '/status' -TimeoutMs 3000
+        return [pscustomobject]@{
+            State='running'; Pid=[int]$meta.pid; Birth=$birth; Port=[int]$meta.controlPort
+            Token=$token; HostMeta=$meta; LiveStatus=$live.status; HostInfo=$live.host; Reason=$null
+        }
+    } catch {
+        return [pscustomobject]@{ State='unsafe'; Reason=$_.Exception.Message; Pid=$null; Birth=$null }
+    }
+}
+
+function Get-LdcGeminiSnapshot {
+    $obs = Get-LdcGeminiObservation
+    if ($obs.State -eq 'running' -and $obs.LiveStatus) {
+        $s = $obs.LiveStatus
+        return [ordered]@{
+            available = $true
+            instance = $script:GeminiInstanceId
+            transport = 'gemini'
+            state = 'running'
+            pid = $obs.Pid
+            birth = $obs.Birth
+            enginePid = $s.enginePid
+            port = $s.port
+            toolCount = $s.toolCount
+            fileAccess = $s.fileAccess
+            connection = $s.connection
+            host = $obs.HostInfo
+            auditHealthy = $s.auditHealthy
+            reason = $null
+        }
+    }
+    $offline = $null
+    try { $offline = Invoke-LdcGeminiAdmin 'offline.state' } catch {}
+    return [ordered]@{
+        available = (Test-Path -LiteralPath $script:GeminiHostScript -PathType Leaf)
+        instance = $script:GeminiInstanceId
+        transport = 'gemini'
+        state = $obs.State
+        pid = $obs.Pid
+        birth = $obs.Birth
+        enginePid = $null
+        port = $null
+        toolCount = $null
+        fileAccess = $(if ($offline) { $offline.fileAccess } else { $null })
+        connection = $(if ($offline) { $offline.connection } else { $null })
+        host = $null
+        auditHealthy = $(if ($offline) { $offline.auditHealthy } else { $true })
+        reason = $obs.Reason
+    }
+}
+
+function Get-LdcGeminiDescriptor {
+    $snap = Get-LdcGeminiSnapshot
+    $oauthConfigured = $false
+    $tunnelCreds = $null
+    if ($snap.connection) {
+        if ($snap.connection.oauth -and $snap.connection.oauth.clientConfigured -eq $true) { $oauthConfigured = $true }
+        $tunnelCreds = $snap.connection.tunnelCredentialsConfigured
+    }
+    @{
+        id = 'gemini'
+        name = 'Gemini Web MCP Transport'
+        contract = 1
+        version = '0.2.0'
+        type = 'transport'
+        engineProtocol = 'mcp-stdio'
+        configuration = @{
+            accessMode = @{ type = 'enum'; values = @('restricted', 'full') }
+            toolMode = @{ type = 'enum'; values = @('files', 'terminal') }
+            tunnelProvider = @{ type = 'enum'; values = @('cloudflare-named', 'ngrok', 'cloudflare-quick', 'external-https') }
+        }
+        credentials = @{
+            type = 'windows-dpapi'
+            oauthConfigured = $oauthConfigured
+            tunnel = $tunnelCreds
+        }
+        capabilities = @('start', 'stop', 'restart', 'config', 'oauth', 'tunnel', 'logs')
+        health = @{ state = $snap.state; localReady = ($snap.state -eq 'running'); toolCount = $snap.toolCount }
+        connection = $(if ($snap.connection -and $snap.connection.publicTunnel) { $snap.connection.publicTunnel.state } else { 'stopped' })
+    }
+}
+
+function Start-LdcGemini {
+    param($Arguments)
+    Invoke-LdcGeminiLocked {
+        $obs = Get-LdcGeminiObservation
+        if ($obs.State -eq 'unsafe') { throw "OPERATION_FAILED" }
+        if ($obs.State -eq 'running') { return (Get-LdcGeminiSnapshot) }
+
+        $cfg = Invoke-LdcGeminiAdmin 'config.get'
+        $elevated = ($cfg.target.accessMode -eq 'full') -or ($cfg.target.toolMode -eq 'terminal')
+        if ($elevated -and $Arguments.riskAcknowledged -ne $true) {
+            throw 'ELEVATED_CONFIRMATION_REQUIRED'
+        }
+
+        Assert-LdcPlainPath $script:GeminiHostScript
+        $node = Get-LdcGeminiNodePath
+        $null = [IO.Directory]::CreateDirectory($script:GeminiRuntimeDir)
+
+        $argList = @(
+            ('"{0}"' -f $script:GeminiHostScript),
+            '--runtime', ('"{0}"' -f $script:GeminiRuntimeDir),
+            '--instance', $script:GeminiInstanceId
+        )
+        if ($Arguments.oauth -eq $true) { $argList += '--oauth' }
+        if ($Arguments.tunnel -eq $true) { $argList += '--tunnel' }
+
+        $proc = Start-Process -FilePath $node -ArgumentList $argList -WorkingDirectory $script:GeminiPackageDir -WindowStyle Hidden -PassThru
+        try {
+            $deadline = [datetime]::UtcNow.AddSeconds(25)
+            do {
+                if ($proc.HasExited) {
+                    Write-LdcEvent 'gemini-start-failed' 'gemini' ([string]$cfg.target.toolMode) $proc.Id ([int]$proc.ExitCode)
+                    throw 'OPERATION_FAILED'
+                }
+                $cur = Get-LdcGeminiObservation
+                if ($cur.State -eq 'running' -and $cur.Pid -eq $proc.Id) {
+                    Write-LdcEvent 'gemini-started' 'gemini' ([string]$cfg.target.toolMode) $proc.Id 0
+                    return (Get-LdcGeminiSnapshot)
+                }
+                Start-Sleep -Milliseconds 250
+            } while ([datetime]::UtcNow -lt $deadline)
+            throw 'OPERATION_FAILED'
+        } finally {
+            $proc.Dispose()
+        }
+    }
+}
+
+function Stop-LdcGemini {
+    Invoke-LdcGeminiLocked {
+        $obs = Get-LdcGeminiObservation
+        if ($obs.State -eq 'stopped') { return (Get-LdcGeminiSnapshot) }
+        if ($obs.State -ne 'running') { throw 'OPERATION_FAILED' }
+
+        try { $owned = Get-Process -Id $obs.Pid -ErrorAction Stop } catch { return (Get-LdcGeminiSnapshot) }
+        try {
+            $null = $owned.Handle
+            try {
+                $null = Invoke-LdcGeminiHostHttp -Port $obs.Port -Token $obs.Token -Method 'POST' -Path '/shutdown' -TimeoutMs 5000
+            } catch {}
+
+            if (!$owned.WaitForExit(8000)) {
+                $recheck = Get-LdcGeminiObservation
+                if (!$owned.HasExited -and $recheck.Pid -eq $obs.Pid -and $recheck.Birth -eq $obs.Birth) {
+                    & (Join-Path $env:SystemRoot 'System32\taskkill.exe') /PID $owned.Id /T /F | Out-Null
+                    if (!$owned.WaitForExit(6000)) { throw 'OPERATION_FAILED' }
+                }
+            }
+            Write-LdcEvent 'gemini-stopped' 'gemini' 'files' $obs.Pid 0
+            return (Get-LdcGeminiSnapshot)
+        } finally {
+            $owned.Dispose()
+        }
+    }
+}
+
+function Invoke-LdcGeminiOperation {
+    param([string]$Operation, $Arguments, [switch]$Interactive)
+    $mutating = $Operation -in @(
+        'gemini.start', 'gemini.stop', 'gemini.restart',
+        'gemini.config.set', 'gemini.tunnel.provider.set',
+        'gemini.tunnel.credential.set', 'gemini.tunnel.credential.clear',
+        'gemini.oauth.register', 'gemini.oauth.arm', 'gemini.oauth.revoke'
+    )
+    if ($mutating -and !$Interactive -and $Arguments.confirmed -ne $true) {
+        throw 'CONFIRMATION_REQUIRED'
+    }
+    switch ($Operation) {
+        'gemini.state' { return (Get-LdcGeminiSnapshot) }
+        'gemini.config.get' {
+            $obs = Get-LdcGeminiObservation
+            if ($obs.State -eq 'running' -and $obs.LiveStatus) { return $obs.LiveStatus.fileAccess }
+            return (Invoke-LdcGeminiAdmin 'config.get')
+        }
+        'gemini.config.set' {
+            return (Invoke-LdcGeminiLocked {
+                $obs = Get-LdcGeminiObservation
+                if ($obs.State -ne 'stopped') { throw 'ACCESS_BUSY' }
+                Invoke-LdcGeminiAdmin 'config.set' $Arguments
+            })
+        }
+        'gemini.start' { return (Start-LdcGemini $Arguments) }
+        'gemini.stop' { return (Stop-LdcGemini) }
+        'gemini.restart' {
+            $obs = Get-LdcGeminiObservation
+            $oauth = if ($null -ne $Arguments.oauth) { $Arguments.oauth -eq $true } elseif ($obs.HostInfo) { $obs.HostInfo.oauth -eq $true } else { $false }
+            $tunnel = if ($null -ne $Arguments.tunnel) { $Arguments.tunnel -eq $true } elseif ($obs.HostInfo) { $obs.HostInfo.tunnel -eq $true } else { $false }
+            $null = Stop-LdcGemini
+            return (Start-LdcGemini @{ oauth=$oauth; tunnel=$tunnel; riskAcknowledged=($Arguments.riskAcknowledged -eq $true) })
+        }
+        'gemini.tunnel.capabilities' { return (Invoke-LdcGeminiAdmin 'tunnel.capabilities') }
+        'gemini.tunnel.provider.get' { return (Invoke-LdcGeminiAdmin 'tunnel.provider.get') }
+        'gemini.tunnel.provider.set' {
+            return (Invoke-LdcGeminiLocked {
+                $obs = Get-LdcGeminiObservation
+                if ($obs.State -ne 'stopped') { throw 'ACCESS_BUSY' }
+                Invoke-LdcGeminiAdmin 'tunnel.provider.set' $Arguments
+            })
+        }
+        'gemini.tunnel.credential.set' {
+            return (Invoke-LdcGeminiLocked {
+                $obs = Get-LdcGeminiObservation
+                if ($obs.State -ne 'stopped') { throw 'ACCESS_BUSY' }
+                Invoke-LdcGeminiAdmin 'tunnel.credential.set' $Arguments
+            })
+        }
+        'gemini.tunnel.credential.clear' {
+            return (Invoke-LdcGeminiLocked {
+                $obs = Get-LdcGeminiObservation
+                if ($obs.State -ne 'stopped') { throw 'ACCESS_BUSY' }
+                Invoke-LdcGeminiAdmin 'tunnel.credential.clear' $Arguments
+            })
+        }
+        'gemini.tunnel.check' {
+            $obs = Get-LdcGeminiObservation
+            if ($obs.State -ne 'running') { throw 'OPERATION_FAILED' }
+            $res = Invoke-LdcGeminiHostHttp -Port $obs.Port -Token $obs.Token -Method 'POST' -Path '/tunnel/check' -TimeoutMs 15000
+            return $res.result
+        }
+        'gemini.oauth.status' {
+            $snap = Get-LdcGeminiSnapshot
+            return $snap.connection
+        }
+        'gemini.oauth.register' {
+            $obs = Get-LdcGeminiObservation
+            if ($obs.State -ne 'running') { throw 'OPERATION_FAILED' }
+            $res = Invoke-LdcGeminiHostHttp -Port $obs.Port -Token $obs.Token -Method 'POST' -Path '/oauth/register' -Body @{ callbackUrl = [string]$Arguments.callbackUrl } -TimeoutMs 8000
+            return $res.result
+        }
+        'gemini.oauth.arm' {
+            $obs = Get-LdcGeminiObservation
+            if ($obs.State -ne 'running') { throw 'OPERATION_FAILED' }
+            $res = Invoke-LdcGeminiHostHttp -Port $obs.Port -Token $obs.Token -Method 'POST' -Path '/oauth/arm' -TimeoutMs 8000
+            return $res.result
+        }
+        'gemini.oauth.revoke' {
+            $obs = Get-LdcGeminiObservation
+            if ($obs.State -ne 'running') { throw 'OPERATION_FAILED' }
+            $res = Invoke-LdcGeminiHostHttp -Port $obs.Port -Token $obs.Token -Method 'POST' -Path '/oauth/revoke' -TimeoutMs 8000
+            return $res.result
+        }
+        'gemini.logs' { return (Invoke-LdcGeminiAdmin 'logs' $Arguments) }
+        default { throw 'UNKNOWN_OPERATION' }
+    }
+}

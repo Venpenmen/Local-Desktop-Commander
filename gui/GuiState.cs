@@ -307,4 +307,55 @@ public sealed class GuiState : INotifyPropertyChanged
         InspectionStatus == "catalog-only" ? "已从同版本本地引擎取得真实工具清单；Tunnel 快照不完整，远程工具发现仍未验证。" :
         InspectionStatus == "ok" ? (Get("instance","transport") == "openai" ? "本地引擎与远程 MCP 工具清单一致；远程客户端身份仍需独立验证。" : "本地引擎与 MCP 发现通过；远程客户端仍需实际验证。") :
         "尚未完成 MCP 协议诊断。";
+
+    // M1: Gemini unified dual-channel state bindings (read from Snapshot.gemini)
+    public bool GeminiAvailable => Fresh && Get("gemini", "available") == "True";
+    public string GeminiActualState => !Fresh ? "未知" : Get("gemini", "state") switch
+    {
+        "running" => "运行中",
+        "starting" => "启动中",
+        "stopped" => "已停止",
+        "unsafe" => "状态异常",
+        _ => "未就绪"
+    };
+    public bool GeminiCanOperate => Fresh && !Busy && GeminiAvailable;
+    public bool GeminiCanStart => GeminiCanOperate && Get("gemini", "state") == "stopped";
+    public bool GeminiCanStop => GeminiCanOperate && Get("gemini", "state") == "running";
+    public string DualChannelHeaderSummary =>
+        $"ChatGPT：{ActualState}  ·  Gemini：{GeminiActualState}";
+    public string GeminiServiceSummary =>
+        Get("gemini", "state") == "running"
+            ? $"PID {Get("gemini", "pid") ?? "—"} · 引擎 PID {Get("gemini", "enginePid") ?? "—"} · 模式 {Get("gemini", "fileAccess", "actual", "toolMode") ?? "—"}"
+            : Get("gemini", "state") == "unsafe"
+                ? $"进程归属异常：{Get("gemini", "reason") ?? "请核查运行状态"}"
+                : "等待启动（独立于 ChatGPT 通道）";
+    public string GeminiToolHeadline =>
+        Get("gemini", "state") == "running"
+            ? $"{Get("gemini", "toolCount") ?? "—"} 项"
+            : "未运行";
+    public string GeminiPermissionHeadline =>
+        (Get("gemini", "fileAccess", "actual", "accessMode") ??
+         Get("gemini", "fileAccess", "target", "accessMode")) switch
+        {
+            "restricted" => "Restricted",
+            "full" => "Full",
+            _ => "未知"
+        };
+    public string GeminiRootSummary =>
+        Get("gemini", "fileAccess", "actual", "root") ??
+        Get("gemini", "fileAccess", "target", "root") ?? "—";
+    public string GeminiTunnelSummary =>
+        $"提供商：{Get("gemini", "connection", "tunnelProvider") ?? "未配置"}  ·  " +
+        $"公网状态：{Get("gemini", "connection", "publicTunnel", "state") ?? "stopped"}  ·  " +
+        $"已校验：{(Get("gemini", "connection", "publicTunnel", "verified") == "True" ? "是 (verified)" : "否")}\n" +
+        $"Issuer：{Get("gemini", "connection", "targetIssuer") ?? "未配置"}";
+    public string GeminiCredentialSummary =>
+        $"Cloudflare Named Token：{(Get("gemini", "connection", "tunnelCredentialsConfigured", "cloudflare-named") == "True" ? "已配置 (DPAPI)" : "未配置")}  ·  " +
+        $"ngrok Token：{(Get("gemini", "connection", "tunnelCredentialsConfigured", "ngrok") == "True" ? "已配置 (DPAPI)" : "未配置")}";
+    public string GeminiOAuthSummary =>
+        Get("gemini", "connection", "mode") == "oauth"
+            ? $"OAuth 网关运行中 · 客户端：{(Get("gemini", "connection", "oauth", "clientConfigured") == "True" ? "已注册" : "未注册")} · 有效授权：{Get("gemini", "connection", "oauth", "activeGrants") ?? "0"}"
+            : "OAuth 网关未启动（勾选 OAuth 后启动即可关联 Gemini 官方网页）";
+    public bool GeminiOAuthRunning => GeminiCanStop && Get("gemini", "connection", "mode") == "oauth";
+    public bool GeminiRestartRequired => Get("gemini", "fileAccess", "restartRequired") == "True";
 }

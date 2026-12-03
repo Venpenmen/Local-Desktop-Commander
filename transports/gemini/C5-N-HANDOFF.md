@@ -42,3 +42,17 @@ Cloudflare Dashboard 由用户手动创建 Tunnel 和 Published Route；LDC 不�
 2026-11-28 C5-L5 追加：Gemini 官方网页已真实关联并验证 Restricted/Files 14 项工具及文件读写/越界拒绝，Restricted/Terminal 21 项工具发现及 PowerShell `start_process` 实际执行；服务端审计交叉核对成功。权限变化会撤销旧 OAuth Grants；旧对话工具集0，新对话重新关联后恢复21项，具体原因尚不明确。正式实例 Full/Files 及 Full/Terminal 切换后已核对工具数与公网状态，四模式真实 MCP 调用由独立本地6/6回归验证，官网 Full 两模式未实际调用。当前已恢复 Restricted/Files 14项、公网 verified；原 OAuth 客户端保留而 Access/Refresh Grants 为0，Gemini 官网后续需重新关联授权。完整54/54 PASS。曾在对话显示 Client Secret，现已在停止受管实例且无有效 Grants 的前提下于本地安全轮换，保留 Client ID、Google 回调与独立 Named Tunnel Token；用户须用 Git 忽略目录 `test-runtime/gemini-personal/Show-Gemini-Credentials.cmd` 在 Windows 本机查看新密钥并在 Gemini 官网更新/重新关联、新建对话。该用户界面环节尚未验收，不输出新密钥至聊天。
 
 2026-11-28 C5-N8 增量：用户已创建独立 Named Tunnel / Published Route，DPAPI Token 加密导入；经真实公网 OAuth PKCE、MCP initialize、14 工具发现、隔离 read_file、撤销 401、受管重启、单独自有连接器故障恢复与 refresh grant 重启后继续有效。Windows 信号退出误判和 loopback X-Forwarded-For 告警已修复。当前有一个独立本地控制台会话管理实例，关闭控制台会停止服务，且不具备开机自动启动；用户在 Gemini 官网配好真实回调并完成浏览器 L5 之前不可宣称官网已验收。
+
+
+## 2026-11-29 战略调整（当前有效）
+C5-L5 本地交付 VERIFIED，官网完整验收 PARTIAL；沿用既有证据，不重复本地/公网回归。GEMINI-GRAD-PLAN.md 定义剩余官网调用 G0 与真实软测作业 G1。G0 待用户免费账户确认、新密钥关联及显式 Full/terminal 授权；G1 待具体作业与隔离目录确认。毕业后按需维护。C6/C7 DEFERRED，保留 COMMON-INTEGRATION.md，不作为毕业门槛。公共 ROADMAP.md 由主线维护，不修改。NEXT_ACTION: G0.1 新密钥关联、官网14工具发现及实际读取。
+
+## 2026-11-29 最新战略调整（覆盖此前毕业条件）
+ChatGPT 原生 Free 基础工程能力已由主线实证；用户已订阅 Google AI Pro。Gemini 网页端定位 BETA / MAINTENANCE ONLY（四模式结项后生效）。
+G0 仅要求官方网页真实四模式基础验收：Restricted/Files 14 已有有效证据；Restricted/Terminal 21 已有发现、实际命令及边界证据，必要文件写入按缺项补验；Full/Files 14 与 Full/Terminal 21 官网实际调用 PENDING。每模式发现对应工具集、代表性读写及必要文件操作、授权根边界或独立根外夹具访问；终端模式实际命令及返回核验。确认模式切换和实例隔离。取消逐项调用21工具的强制门槛；复用 OAuth、Named Tunnel、恢复及54/54、6/6、40/40有效回归，不重复整套测试。新密钥重新关联仍须完成；Full/Terminal 须显式授权，终端不是 OS 沙箱。
+G1 综合工程毕业考试：TRANSFERRED TO ANTIGRAVITY；免费账户专项考试不再是结项门槛。G2：四模式通过后进入 BETA / MAINTENANCE ONLY。C6/C7 DEFERRED，GUI 标记 Beta，不阻塞主线发行。保留适配器、OAuth、Named Tunnel、权限、独立实例及接口；实际需求、平台变化或明确缺陷才恢复，入口为本工作区 AGENTS/STATE/TASKS 与 GEMINI-GRAD-PLAN.md。
+最新接管实测：历史 PID 56448 不存在，18767 无监听，OAuth 本地元数据无法连接；实例未运行。HEAD c35ff8f1c7fe7a41e175f3b60100e899d525cbb8。NEXT_ACTION: 恢复已有独立实例（不重建隧道），用户本机查看新密钥并更新官网、一次预授权、新对话；补齐四模式缺项后恢复 Restricted/Files、归档结项。不得修改公共路线图或其他工作区。
+
+## GEMINI-GRAD 交接
+
+四模式官网基础验收 VERIFIED，进入 BETA / MAINTENANCE ONLY。保持独立实例和现有 Named Tunnel，默认 Restricted / Files（14 项）。切换模式时检查实际工具白名单，在官网重新关联并开新对话。综合工程毕业考试已转交 Antigravity，C6/C7 DEFERRED。[验收索引](C5-L5-ACCEPTANCE.md#2026-11-29-gemini-grad-最终官网验收)

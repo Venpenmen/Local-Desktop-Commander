@@ -38,6 +38,7 @@ function Get-LdcSnapshot {
         }
         readiness=@{local=$actual.Health.Ready -eq 200; expectedTools=$expected; remoteInvocation='unverified'}
         transports=@(Get-LdcTransportDescriptors $actual.Health)
+        gemini=(Get-LdcGeminiSnapshot)
         task=Get-LdcRecentTask
     }
 }
@@ -141,7 +142,11 @@ function Invoke-LdcRequest {
         }
         $reply.instance = $script:Instance.key
         $reply.result = switch ($operation) {
-            capabilities { $operations=@('capabilities','state','config.get','versions','events','logs','task.get','extensions','diagnose','start','stop','restart','rollback','select','root.set','access.set','network.set','version.install','version.remove','version.verify','version.activate')
+            capabilities { $operations=@('capabilities','state','config.get','versions','events','logs','task.get','extensions','diagnose','start','stop','restart','rollback','select','root.set','access.set','network.set','version.install','version.remove','version.verify','version.activate',
+                'gemini.state','gemini.config.get','gemini.config.set','gemini.start','gemini.stop','gemini.restart',
+                'gemini.tunnel.capabilities','gemini.tunnel.provider.get','gemini.tunnel.provider.set',
+                'gemini.tunnel.credential.set','gemini.tunnel.credential.clear','gemini.tunnel.check',
+                'gemini.oauth.status','gemini.oauth.register','gemini.oauth.arm','gemini.oauth.revoke','gemini.logs')
                 if ($script:Instance.transport -eq 'local-dev') { $operations = @($operations | Where-Object { $_ -notin 'diagnose','network.set' }) }
                 @{protocol=1; operations=$operations; transports=@(Get-LdcTransportDescriptors $null)}
             }
@@ -158,6 +163,7 @@ function Invoke-LdcRequest {
             }
             extensions { ,@(Get-LdcExtensions) }
             diagnose { Get-LdcOpenAiDiagnosis }
+            { $_ -like 'gemini.*' } { Invoke-LdcGeminiOperation $operation $Request.arguments -Interactive:$Interactive }
             { $_ -in 'start','stop','restart','rollback','select','root.set','access.set','network.set','version.install','version.remove','version.activate' } { Invoke-LdcMutation $operation $Request.arguments -Interactive:$Interactive }
             { $_ -in 'credential.configure','credential.forget','network.prompt' } {
                 if (!$Interactive) { throw 'INTERACTIVE_REQUIRED' }
@@ -169,8 +175,9 @@ function Invoke-LdcRequest {
         $reply.ok = $true
     } catch {
         $code = $_.Exception.Message
-        if ($code -cnotmatch '^(INSTANCE_MISMATCH|UNSUPPORTED_ON_INSTANCE|INVALID_REQUEST|INVALID_MANIFEST|INVALID_ARGUMENT|INVALID_ROOT|INVALID_ACCESS_MODE|ACCESS_BUSY|ACCESS_UNAVAILABLE|UNSUPPORTED_PROTOCOL|UNKNOWN_OPERATION|CONFIRMATION_REQUIRED|REVISION_CONFLICT|BUSY|INTERACTIVE_REQUIRED|TASK_NOT_FOUND|INVALID_PACKAGE|PACKAGE_HASH_MISMATCH|VERSION_EXISTS|VERSION_PROTECTED|VERSION_UNVERIFIED|UPGRADE_ROLLED_BACK|RECOVERY_FAILED|OPERATION_FAILED)$') { $code = 'OPERATION_FAILED' }
-        $reply.error = @{code=$code; message=$script:LdcErrors[$code]}
+        if ($code -cnotmatch '^(INSTANCE_MISMATCH|UNSUPPORTED_ON_INSTANCE|INVALID_REQUEST|INVALID_MANIFEST|INVALID_ARGUMENT|INVALID_ROOT|INVALID_ACCESS_MODE|ACCESS_BUSY|ACCESS_UNAVAILABLE|UNSUPPORTED_PROTOCOL|UNKNOWN_OPERATION|CONFIRMATION_REQUIRED|REVISION_CONFLICT|BUSY|INTERACTIVE_REQUIRED|TASK_NOT_FOUND|INVALID_PACKAGE|PACKAGE_HASH_MISMATCH|VERSION_EXISTS|VERSION_PROTECTED|VERSION_UNVERIFIED|UPGRADE_ROLLED_BACK|RECOVERY_FAILED|OPERATION_FAILED|ELEVATED_CONFIRMATION_REQUIRED|ISSUER_CHANGE_REQUIRES_REAUTHORIZE|OAUTH_GATEWAY_NOT_RUNNING|TUNNEL_NOT_RUNNING|INVALID_CONFIG|INVALID_TOOLS|INVALID_TUNNEL_CONFIGURATION|INVALID_HTTPS_ISSUER|NAMED_TOKEN_MISSING|INVALID_TUNNEL_CREDENTIAL|OAUTH_ISSUER_NOT_CONFIGURED|STOP_BEFORE_CHANGE|INSTANCE_BUSY|PROVIDER_DOES_NOT_USE_CREDENTIALS)$') { $code = 'OPERATION_FAILED' }
+        $msg = if ($script:LdcErrors.ContainsKey($code)) { $script:LdcErrors[$code] } else { $code }
+        $reply.error = @{code=$code; message=$msg}
         if ($script:LdcRequestTaskId) { $reply.error.taskId = $script:LdcRequestTaskId }
         if ($Interactive) { Write-Host $_.Exception.Message }
         if ($code -eq 'OPERATION_FAILED' -and $script:Versions) {
@@ -207,4 +214,18 @@ $script:LdcErrors = @{
     UPGRADE_ROLLED_BACK='Upgrade did not pass MCP readiness; the previous version was restored.'
     RECOVERY_FAILED='Upgrade and attempted recovery both failed; inspect actual process ownership and logs.'
     OPERATION_FAILED='The operation failed. Check status and the redacted logs.'
+    ELEVATED_CONFIRMATION_REQUIRED='启用 Full 文件权限、完整终端模式或重置 OAuth 授权需要显式风险确认。'
+    ISSUER_CHANGE_REQUIRES_REAUTHORIZE='更换公网 Issuer 将使现有 OAuth 授权失效，需勾选重置授权并重新关联 Gemini。'
+    OAUTH_GATEWAY_NOT_RUNNING='Gemini OAuth 网关未运行，请先以 OAuth 模式启动 Gemini 通道。'
+    TUNNEL_NOT_RUNNING='Gemini 公网隧道未运行，无法执行公网探测。'
+    INVALID_CONFIG='Gemini 目标配置无效，请检查权限模式、工具模式与授权目录。'
+    INVALID_TOOLS='Gemini 工具白名单无效。'
+    INVALID_TUNNEL_CONFIGURATION='Gemini 公网隧道配置无效，请检查提供商、HTTPS 域名与本地端口。'
+    INVALID_HTTPS_ISSUER='公网 Issuer 必须是有效的公开 HTTPS 域名。'
+    NAMED_TOKEN_MISSING='尚未配置 Cloudflare Named Tunnel Token，请先保存 DPAPI 凭据。'
+    INVALID_TUNNEL_CREDENTIAL='隧道凭据格式无效。'
+    OAUTH_ISSUER_NOT_CONFIGURED='尚未配置 Gemini 公网 HTTPS Issuer。'
+    STOP_BEFORE_CHANGE='请先停止 Gemini 通道后再修改该配置。'
+    INSTANCE_BUSY='Gemini 实例锁被占用，请稍后重试。'
+    PROVIDER_DOES_NOT_USE_CREDENTIALS='当前所选隧道提供商不需要独立凭据。'
 }
