@@ -9,6 +9,75 @@ using System.Text.RegularExpressions;
 
 namespace LocalDC.Gui;
 
+public sealed class GuiUserPreferences
+{
+    public bool ActivityAdvancedMode { get; set; }
+
+    public static string DefaultPath => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "LocalDC",
+        "gui-preferences.json");
+
+    public static GuiUserPreferences Load(string? path = null)
+    {
+        var target = string.IsNullOrWhiteSpace(path) ? DefaultPath : path;
+        try
+        {
+            if (!File.Exists(target)) return new GuiUserPreferences();
+            var raw = File.ReadAllText(target, Encoding.UTF8);
+            var parsed = JsonSerializer.Deserialize<GuiUserPreferences>(raw, new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true
+            });
+            return parsed ?? new GuiUserPreferences();
+        }
+        catch
+        {
+            return new GuiUserPreferences();
+        }
+    }
+
+    public static void Save(GuiUserPreferences prefs, string? path = null)
+    {
+        var target = string.IsNullOrWhiteSpace(path) ? DefaultPath : path;
+        try
+        {
+            var dir = Path.GetDirectoryName(target);
+            if (!string.IsNullOrWhiteSpace(dir)) Directory.CreateDirectory(dir);
+            var json = JsonSerializer.Serialize(prefs, new JsonSerializerOptions { WriteIndented = true });
+            File.WriteAllText(target, json, new UTF8Encoding(false));
+        }
+        catch { /* Best-effort GUI preference persistence */ }
+    }
+}
+
+public sealed class EngineStatusItem
+{
+    public int EnginePid { get; init; }
+    public string Provider { get; init; } = "unknown";
+    public string ProviderLabel => M2ActivityCenter.FormatProviderLabel(Provider);
+    public string EngineState { get; init; } = "unknown";
+    public string StateLabel => EngineState switch
+    {
+        "alive" => "运行中",
+        "dead" => "已退出",
+        _ => "状态未知"
+    };
+    public string BirthLocal { get; init; } = "未知";
+    public string Display => $"{ProviderLabel} · PID {EnginePid} · {StateLabel}（启动：{BirthLocal}）";
+}
+
+public sealed class EngineLifecycleItem
+{
+    public string When { get; init; } = "";
+    public int EnginePid { get; init; }
+    public string Provider { get; init; } = "unknown";
+    public string ProviderLabel => M2ActivityCenter.FormatProviderLabel(Provider);
+    public string EventType { get; init; } = "";
+    public string Label => EventType == "engine.started" ? "─── 引擎启动 ───" : "─── 引擎停止 ───";
+    public string Display => $"{When}  {Label}  {ProviderLabel} (PID {EnginePid})";
+}
+
 public sealed class ActivityTimelineStep
 {
     public string When { get; init; } = "";
@@ -24,15 +93,9 @@ public sealed class ActivityRow
     public string? ExecutionId { get; set; }
     public string? ExecutionKind { get; set; }
     public string Provider { get; init; } = "unknown";
-    public string ProviderLabel => Provider switch
-    {
-        "openai" => "ChatGPT",
-        "gemini" => "Gemini",
-        "local-dev" => "本地开发",
-        "stdio" => "本地 stdio",
-        _ => Provider
-    };
+    public string ProviderLabel => M2ActivityCenter.FormatProviderLabel(Provider);
     public string ToolName { get; init; } = "—";
+    public string OperationCategory => M2ActivityCenter.ClassifyTool(ToolName);
     public string Status { get; set; } = "running";
     public string? ExecutionStatus { get; set; }
     public bool Detached { get; set; }
@@ -41,42 +104,76 @@ public sealed class ActivityRow
     public DateTimeOffset StartedUtc { get; init; }
     public DateTimeOffset UpdatedUtc { get; set; }
     public long LastSeq { get; set; }
+    public string TargetSummary { get; set; } = "—";
     public string ArgSummary { get; set; } = "—";
     public string ErrorSummary { get; set; } = "";
     public int EnginePid { get; init; }
     public string? ClientName { get; set; }
+    public string? RpcId { get; set; }
+    public string? SessionId { get; set; }
+    public string? TaskId { get; set; }
+    public string? InstanceId { get; set; }
     public HashSet<string> LinkedExecutionIds { get; } = new(StringComparer.Ordinal);
     public List<ActivityTimelineStep> Steps { get; } = [];
 
     public bool IsActive => Status is "running" or "waiting_input" || ExecutionStatus is "running" or "waiting_input";
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorSummary);
+    public bool HasExecutionId => !string.IsNullOrWhiteSpace(ExecutionId);
 
     public string EffectiveStatus =>
         ExecutionStatus is "running" or "waiting_input" or "interrupted" or "failed" or "terminated"
             ? ExecutionStatus
             : Status;
 
+    public string FailureCategory => M2ActivityCenter.ClassifyFailure(EffectiveStatus, ErrorSummary);
+
     public string StatusBadge => EffectiveStatus switch
     {
         "running" => Detached ? "● 后台运行中" : "● 运行中",
         "waiting_input" => "⏳ 等待输入",
         "completed" => "✓ 成功",
-        "failed" => "✕ 失败",
-        "rejected" => "⊘ 已拒绝",
+        "rejected" => "⊘ 工具策略拒绝",
+        "failed" => FailureCategory switch
+        {
+            "权限拒绝" => "⊘ 权限拒绝",
+            "工具策略拒绝" => "⊘ 工具策略拒绝",
+            "参数错误" => "✕ 参数错误",
+            _ => "✕ 执行失败"
+        },
         "cancelled" => "⊘ 已取消",
-        "aborted" => "◌ 已中止",
-        "terminated" => "■ 已终止",
-        "interrupted" => "◌ 已中断",
+        "aborted" => "◌ 进程中断",
+        "terminated" => "■ 进程中断",
+        "interrupted" => "◌ 进程中断",
         _ => EffectiveStatus
     };
 
     public string StartedLocal => StartedUtc == default ? "时间未知" : StartedUtc.ToLocalTime().ToString("MM-dd HH:mm:ss");
     public string DurationText => DurationMs is null ? "—" : DurationMs < 1000 ? $"{DurationMs} ms" : $"{DurationMs / 1000.0:0.00} s";
+    public string CardHeader => $"{ProviderLabel} · {OperationCategory}";
+    public string CardTarget => TargetSummary == "—" ? ToolName : TargetSummary;
+    public string CardMeta => $"{StartedLocal} · {DurationText} · {ToolName}";
+    public string CardTechHint
+    {
+        get
+        {
+            var parts = new List<string> { $"PID {EnginePid}" };
+            if (!string.IsNullOrWhiteSpace(RpcId)) parts.Add($"RPC {RpcId}");
+            if (!string.IsNullOrWhiteSpace(ExecutionId)) parts.Add(ExecutionId);
+            return string.Join(" · ", parts);
+        }
+    }
+    public string ClientNameDisplay => string.IsNullOrWhiteSpace(ClientName) ? "未提供" : ClientName;
+    public string RpcIdDisplay => string.IsNullOrWhiteSpace(RpcId) ? "未提供" : RpcId;
+    public string SessionIdDisplay => string.IsNullOrWhiteSpace(SessionId) ? "未提供" : SessionId;
+    public string TaskIdDisplay => string.IsNullOrWhiteSpace(TaskId) ? "未提供" : TaskId;
+    public string InstanceIdDisplay => string.IsNullOrWhiteSpace(InstanceId) ? "未提供" : InstanceId;
+    public string ExecutionIdDisplay => string.IsNullOrWhiteSpace(ExecutionId) ? "无" : ExecutionId;
+    public string LinkedExecutionsText => LinkedExecutionIds.Count == 0 ? "无" : string.Join(", ", LinkedExecutionIds);
     public string Subtitle
     {
         get
         {
-            var parts = new List<string> { ProviderLabel, StartedLocal, DurationText };
+            var parts = new List<string> { ProviderLabel, OperationCategory, StartedLocal, DurationText };
             if (!string.IsNullOrWhiteSpace(ExecutionKind))
                 parts.Add(ExecutionKind == "terminal" ? "终端进程" : "后台搜索");
             if (ExitCode is not null)
@@ -97,7 +194,25 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
     public const int MaxExecutionMappings = 1600;
     public const int MaxLinkedExecutionsPerRow = 64;
     public const int MaxStepsPerRow = 100;
+    public const int MaxEngineEvents = 50;
     private const long InitialTailBytes = 262144;
+
+    private static readonly HashSet<string> ReadOnlyTools = new(StringComparer.Ordinal)
+    {
+        "read_file", "read_multiple_files", "list_directory", "get_file_info",
+        "start_search", "get_more_search_results", "list_searches", "stop_search",
+        "get_config", "get_usage_stats", "get_recent_tool_calls", "list_sessions", "list_processes"
+    };
+
+    private static readonly HashSet<string> FileWriteTools = new(StringComparer.Ordinal)
+    {
+        "write_file", "write_pdf", "edit_block", "create_directory", "move_file", "set_config_value"
+    };
+
+    private static readonly HashSet<string> TerminalTools = new(StringComparer.Ordinal)
+    {
+        "start_process", "read_process_output", "interact_with_process", "force_terminate", "kill_process"
+    };
 
     private static readonly Regex PerPidEventsRegex = new(
         @"^events\.(\d+)\.jsonl$",
@@ -115,11 +230,15 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
     private readonly List<string> insertionOrder = [];
 
     private readonly Dictionary<string, long> fileOffsets = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<int, EngineStatusItem> enginesByPid = new();
     private string? trackedObsDir;
+    private string? preferencesPath;
     private string providerFilter = "全部";
     private string statusFilter = "全部";
+    private string executionFilter = "";
     private string search = "";
     private bool autoRefresh = true;
+    private bool isAdvancedMode;
     private string statusText = "尚未读取调用观测数据";
     private ActivityRow? selectedRow;
     private int activeRequestsCount;
@@ -128,10 +247,48 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
     private int failedCount;
 
     public ObservableCollection<ActivityRow> Rows { get; } = [];
+    public ObservableCollection<EngineStatusItem> Engines { get; } = [];
+    public ObservableCollection<EngineLifecycleItem> EngineEvents { get; } = [];
+
     public string ProviderFilter { get => providerFilter; set { providerFilter = value ?? "全部"; RefreshView(); } }
     public string StatusFilter { get => statusFilter; set { statusFilter = value ?? "全部"; RefreshView(); } }
+    public string ExecutionFilter
+    {
+        get => executionFilter;
+        set
+        {
+            executionFilter = value?.Trim() ?? "";
+            Notify();
+            Notify(nameof(HasExecutionFilter));
+            Notify(nameof(ExecutionFilterLabel));
+            RefreshView();
+        }
+    }
+    public bool HasExecutionFilter => !string.IsNullOrWhiteSpace(executionFilter);
+    public string ExecutionFilterLabel => HasExecutionFilter ? $"执行体联动筛选：{executionFilter}" : "";
     public string Search { get => search; set { search = value ?? ""; RefreshView(); } }
     public bool AutoRefresh { get => autoRefresh; set { autoRefresh = value; Notify(); } }
+    public bool IsAdvancedMode
+    {
+        get => isAdvancedMode;
+        set
+        {
+            if (isAdvancedMode == value) return;
+            isAdvancedMode = value;
+            Notify();
+            Notify(nameof(IsSimpleMode));
+            Notify(nameof(ModeLabel));
+            Notify(nameof(ModeToggleText));
+            if (preferencesPath is not null)
+                GuiUserPreferences.Save(new GuiUserPreferences { ActivityAdvancedMode = isAdvancedMode }, preferencesPath);
+        }
+    }
+    public bool IsSimpleMode => !isAdvancedMode;
+    public string ModeLabel => isAdvancedMode ? "高级模式" : "简洁模式";
+    public string ModeToggleText => isAdvancedMode ? "切换到简洁模式" : "切换到高级模式";
+    public bool HasEngines => Engines.Count > 0;
+    public bool HasEngineEvents => EngineEvents.Count > 0;
+    public string EngineEventsText => string.Join(Environment.NewLine, EngineEvents.Select(e => e.Display));
     public string StatusText { get => statusText; set { statusText = value; Notify(); } }
     public ActivityRow? SelectedRow { get => selectedRow; set { selectedRow = value; Notify(); Notify(nameof(HasSelection)); } }
     public bool HasSelection => selectedRow is not null;
@@ -146,6 +303,67 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
     public string ExportText => string.Join(Environment.NewLine, Rows.Select(r =>
         $"{r.StartedLocal} [{r.ProviderLabel}] {r.ToolName} ({r.StatusBadge}) {r.DurationText} req={r.RequestId}" +
         (string.IsNullOrWhiteSpace(r.ErrorSummary) ? "" : $" err={r.ErrorSummary}")));
+
+    public void BindPreferences(string? path = null)
+    {
+        preferencesPath = string.IsNullOrWhiteSpace(path) ? GuiUserPreferences.DefaultPath : path;
+        var prefs = GuiUserPreferences.Load(preferencesPath);
+        isAdvancedMode = prefs.ActivityAdvancedMode;
+        Notify(nameof(IsAdvancedMode));
+        Notify(nameof(IsSimpleMode));
+        Notify(nameof(ModeLabel));
+        Notify(nameof(ModeToggleText));
+    }
+
+    public void FilterByExecution(string? execId) => ExecutionFilter = execId ?? "";
+    public void ClearExecutionFilter() => ExecutionFilter = "";
+
+    public static string FormatProviderLabel(string? provider) => provider switch
+    {
+        "openai" => "ChatGPT",
+        "gemini" => "Gemini",
+        "local-dev" => "本地开发",
+        "stdio" => "本地 stdio",
+        null or "" => "unknown",
+        _ => provider
+    };
+
+    public static string ClassifyTool(string? toolName)
+    {
+        if (string.IsNullOrWhiteSpace(toolName)) return "系统";
+        if (ReadOnlyTools.Contains(toolName)) return "只读";
+        if (FileWriteTools.Contains(toolName)) return "改文件";
+        if (TerminalTools.Contains(toolName)) return "终端";
+        return "系统";
+    }
+
+    public static string ClassifyFailure(string? effectiveStatus, string? errorSummary)
+    {
+        if (effectiveStatus == "completed") return "成功";
+        if (effectiveStatus is "running" or "waiting_input") return "运行中";
+        if (effectiveStatus == "cancelled") return "已取消";
+        if (effectiveStatus is "interrupted" or "aborted" or "terminated") return "进程中断";
+        if (effectiveStatus == "rejected") return "工具策略拒绝";
+        var err = errorSummary ?? "";
+        if (err.Contains("disabled by the Local DC profile", StringComparison.OrdinalIgnoreCase) ||
+            err.Contains("TOOL_NOT_ALLOWED", StringComparison.OrdinalIgnoreCase))
+            return "工具策略拒绝";
+        if (err.Contains("allowed", StringComparison.OrdinalIgnoreCase) ||
+            err.Contains("outside", StringComparison.OrdinalIgnoreCase) ||
+            err.Contains("permission", StringComparison.OrdinalIgnoreCase) ||
+            err.Contains("access denied", StringComparison.OrdinalIgnoreCase) ||
+            err.Contains("unauthorized", StringComparison.OrdinalIgnoreCase) ||
+            err.Contains("sandbox", StringComparison.OrdinalIgnoreCase))
+            return "权限拒绝";
+        if (err.Contains("invalid", StringComparison.OrdinalIgnoreCase) ||
+            err.Contains("zod", StringComparison.OrdinalIgnoreCase) ||
+            err.Contains("schema", StringComparison.OrdinalIgnoreCase) ||
+            err.Contains("required", StringComparison.OrdinalIgnoreCase) ||
+            err.Contains("expected", StringComparison.OrdinalIgnoreCase) ||
+            err.Contains("argument", StringComparison.OrdinalIgnoreCase))
+            return "参数错误";
+        return "执行失败";
+    }
 
     public void Notify([CallerMemberName] string? property = null) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(property));
@@ -168,7 +386,11 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
         seenEventOrder.Clear();
         insertionOrder.Clear();
         fileOffsets.Clear();
+        enginesByPid.Clear();
+        Engines.Clear();
+        EngineEvents.Clear();
         trackedObsDir = null;
+        executionFilter = "";
         SelectedRow = null;
         RefreshView();
     }
@@ -429,7 +651,28 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
         if (!string.IsNullOrWhiteSpace(eventId) && !TrackSeenEvent(eventId)) return;
 
         var eventType = Str(ev, "event_type") ?? "";
-        if (eventType.StartsWith("engine.", StringComparison.Ordinal)) return;
+        var ts = ParseTime(Str(ev, "timestamp"));
+        var provider = Str(ev, "provider") ?? "unknown";
+        var enginePid = ev.TryGetProperty("engine_pid", out var ep) && ep.TryGetInt32(out var epv) ? epv : 0;
+
+        if (eventType.StartsWith("engine.", StringComparison.Ordinal))
+        {
+            if (eventType is "engine.started" or "engine.stopping")
+            {
+                EngineEvents.Insert(0, new EngineLifecycleItem
+                {
+                    When = ts == default ? "时间未知" : ts.ToLocalTime().ToString("MM-dd HH:mm:ss"),
+                    EnginePid = enginePid,
+                    Provider = provider,
+                    EventType = eventType
+                });
+                while (EngineEvents.Count > MaxEngineEvents)
+                    EngineEvents.RemoveAt(EngineEvents.Count - 1);
+                Notify(nameof(HasEngineEvents));
+                Notify(nameof(EngineEventsText));
+            }
+            return;
+        }
 
         var reqId = Str(ev, "request_id");
         var execId = Str(ev, "execution_id");
@@ -441,12 +684,13 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
         var key = !string.IsNullOrWhiteSpace(reqId) ? reqId : execId;
         if (string.IsNullOrWhiteSpace(key)) return;
 
-        var ts = ParseTime(Str(ev, "timestamp"));
         var seq = ev.TryGetProperty("seq", out var s) && s.TryGetInt64(out var seqVal) ? seqVal : 0;
         var status = Str(ev, "status") ?? "running";
         var tool = Str(ev, "tool_name") ?? "—";
-        var provider = Str(ev, "provider") ?? "unknown";
-        var enginePid = ev.TryGetProperty("engine_pid", out var ep) && ep.TryGetInt32(out var epv) ? epv : 0;
+        var rpcId = ExtractScalar(ev, "rpc_id");
+        var sessionId = Str(ev, "session_id");
+        var taskId = Str(ev, "task_id");
+        var instanceId = Str(ev, "instance_id");
 
         if (!byRequest.TryGetValue(key, out var row))
         {
@@ -461,7 +705,11 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
                 UpdatedUtc = ts,
                 LastSeq = seq,
                 EnginePid = enginePid,
-                ClientName = Str(ev, "client_name")
+                ClientName = Str(ev, "client_name"),
+                RpcId = rpcId,
+                SessionId = sessionId,
+                TaskId = taskId,
+                InstanceId = instanceId
             };
             byRequest[key] = row;
             insertionOrder.Add(key);
@@ -479,6 +727,15 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
 
         row.UpdatedUtc = ts;
         if (seq > row.LastSeq) row.LastSeq = seq;
+        if (string.IsNullOrWhiteSpace(row.RpcId) && !string.IsNullOrWhiteSpace(rpcId)) row.RpcId = rpcId;
+        if (string.IsNullOrWhiteSpace(row.SessionId) && !string.IsNullOrWhiteSpace(sessionId)) row.SessionId = sessionId;
+        if (string.IsNullOrWhiteSpace(row.TaskId) && !string.IsNullOrWhiteSpace(taskId)) row.TaskId = taskId;
+        if (string.IsNullOrWhiteSpace(row.InstanceId) && !string.IsNullOrWhiteSpace(instanceId)) row.InstanceId = instanceId;
+        if (string.IsNullOrWhiteSpace(row.ClientName))
+        {
+            var cn = Str(ev, "client_name");
+            if (!string.IsNullOrWhiteSpace(cn)) row.ClientName = cn;
+        }
         if (!string.IsNullOrWhiteSpace(execId))
         {
             row.ExecutionId = execId;
@@ -496,8 +753,13 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
         if (ev.TryGetProperty("duration_ms", out var dur) && dur.TryGetInt64(out var durVal))
             row.DurationMs = durVal;
 
-        if (ev.TryGetProperty("arg_summary", out var argSum) && argSum.ValueKind == JsonValueKind.Object && row.ArgSummary == "—")
-            row.ArgSummary = FormatArgSummary(argSum);
+        if (ev.TryGetProperty("arg_summary", out var argSum) && argSum.ValueKind == JsonValueKind.Object)
+        {
+            if (row.ArgSummary == "—")
+                row.ArgSummary = FormatArgSummary(argSum);
+            if (row.TargetSummary == "—")
+                row.TargetSummary = ExtractTargetSummary(argSum);
+        }
 
         var err = Str(ev, "error_summary");
         if (!string.IsNullOrWhiteSpace(err))
@@ -526,6 +788,18 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
     private void ReconcileActiveSnapshot(JsonElement active, string engineState)
     {
         var pid = active.TryGetProperty("engine_pid", out var p) && p.TryGetInt32(out var pidVal) ? pidVal : 0;
+        if (pid > 0)
+        {
+            var provider = Str(active, "provider") ?? "unknown";
+            var birth = ParseTime(Str(active, "engine_birth_utc"));
+            enginesByPid[pid] = new EngineStatusItem
+            {
+                EnginePid = pid,
+                Provider = provider,
+                EngineState = engineState,
+                BirthLocal = birth == default ? "未提供" : birth.ToLocalTime().ToString("MM-dd HH:mm:ss")
+            };
+        }
         if (engineState == "dead" && pid > 0)
         {
             foreach (var row in byRequest.Values)
@@ -570,10 +844,16 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
         Rows.Clear();
         foreach (var r in filtered) Rows.Add(r);
 
+        Engines.Clear();
+        foreach (var eng in enginesByPid.Values.OrderByDescending(e => e.EngineState == "alive").ThenBy(e => e.EnginePid))
+            Engines.Add(eng);
+
         if (selectedKey is not null)
             SelectedRow = Rows.FirstOrDefault(r => r.Key == selectedKey);
 
         Notify(nameof(Rows));
+        Notify(nameof(Engines));
+        Notify(nameof(HasEngines));
         Notify(nameof(HasNoMatches));
         Notify(nameof(TotalCount));
         Notify(nameof(ExportText));
@@ -595,10 +875,16 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
             };
             if (!match) return false;
         }
+        if (HasExecutionFilter)
+        {
+            var linked = r.LinkedExecutionIds.Contains(executionFilter) ||
+                         string.Equals(r.ExecutionId, executionFilter, StringComparison.Ordinal);
+            if (!linked) return false;
+        }
         var q = Search.Trim();
         if (q.Length > 0)
         {
-            var hay = $"{r.ToolName} {r.ProviderLabel} {r.RequestId} {r.ExecutionId} {r.ArgSummary} {r.ErrorSummary}";
+            var hay = $"{r.ToolName} {r.OperationCategory} {r.TargetSummary} {r.ProviderLabel} {r.RequestId} {r.RpcId} {r.ExecutionId} {r.ArgSummary} {r.ErrorSummary}";
             if (!hay.Contains(q, StringComparison.OrdinalIgnoreCase)) return false;
         }
         return true;
@@ -643,6 +929,31 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
                 parts.Add($"{prop.Name}={RedactText(val)}");
         }
         return parts.Count == 0 ? "—" : string.Join(", ", parts);
+    }
+
+    private static string ExtractTargetSummary(JsonElement obj)
+    {
+        foreach (var key in new[] { "target", "executable", "pattern", "destination", "key" })
+        {
+            if (obj.TryGetProperty(key, out var v))
+            {
+                var text = v.ValueKind == JsonValueKind.String ? v.GetString() : v.GetRawText();
+                if (!string.IsNullOrWhiteSpace(text))
+                    return RedactText(text);
+            }
+        }
+        return "—";
+    }
+
+    private static string? ExtractScalar(JsonElement obj, string name)
+    {
+        if (!obj.TryGetProperty(name, out var v)) return null;
+        return v.ValueKind switch
+        {
+            JsonValueKind.String => v.GetString(),
+            JsonValueKind.Number => v.GetRawText(),
+            _ => null
+        };
     }
 
     private static string? Str(JsonElement obj, string name) =>

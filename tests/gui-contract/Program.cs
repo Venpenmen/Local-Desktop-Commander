@@ -131,9 +131,64 @@ if (m2Only)
         Require(linkedCenter.TryReadDirectIncremental(linkedDir) &&
             linkedCenter.Rows.Single(r => r.RequestId == "req_bound").LinkedExecutionIds.Count == M2ActivityCenter.MaxLinkedExecutionsPerRow,
             "M2 bounds per-row LinkedExecutionIds at MaxLinkedExecutionsPerRow");
+
+        // 5. Package A: Simple/Advanced dual-mode preference persistence (isolated temp file)
+        var prefPath = Path.Combine(m2ObsTemp, "gui-preferences.json");
+        var prefCenter1 = new M2ActivityCenter();
+        prefCenter1.BindPreferences(prefPath);
+        Require(!prefCenter1.IsAdvancedMode && prefCenter1.ModeLabel == "简洁模式",
+            "M2 Package A defaults to simple mode");
+        prefCenter1.IsAdvancedMode = true;
+        var prefCenter2 = new M2ActivityCenter();
+        prefCenter2.BindPreferences(prefPath);
+        Require(prefCenter2.IsAdvancedMode && prefCenter2.ModeLabel == "高级模式",
+            "M2 Package A persists advanced mode preference independently");
+
+        // 6. Package A: Whitelist tool classification & fine-grained failure/block categories
+        Require(M2ActivityCenter.ClassifyTool("read_file") == "只读" &&
+            M2ActivityCenter.ClassifyTool("edit_block") == "改文件" &&
+            M2ActivityCenter.ClassifyTool("start_process") == "终端",
+            "M2 Package A classifies tools into 只读/改文件/终端 via whitelist");
+        Require(M2ActivityCenter.ClassifyFailure("rejected", "disabled") == "工具策略拒绝" &&
+            M2ActivityCenter.ClassifyFailure("failed", "Path outside allowed root") == "权限拒绝" &&
+            M2ActivityCenter.ClassifyFailure("failed", "Invalid argument: offset") == "参数错误" &&
+            M2ActivityCenter.ClassifyFailure("interrupted", "") == "进程中断" &&
+            M2ActivityCenter.ClassifyFailure("failed", "ENOENT") == "执行失败",
+            "M2 Package A distinguishes permission, policy, argument, interrupt, and runtime failures");
+
+        // 7. Package A: Engine lifecycle dividers, technical fields, and LinkedExecutionIds filter
+        var pkgACenter = new M2ActivityCenter();
+        using (var pkgADoc = JsonDocument.Parse(
+            """
+            {
+              "schema": 1,
+              "engineAlive": true,
+              "engines": [{"engine_pid": 505, "engineState": "alive", "engineAlive": true, "provider": "openai", "engine_birth_utc": "2026-12-04T10:00:00Z"}],
+              "events": [
+                {"schema":1,"event_id":"pa_eng_1","seq":1,"timestamp":"2026-12-04T10:00:00Z","engine_pid":505,"provider":"openai","event_type":"engine.started","status":"running"},
+                {"schema":1,"event_id":"pa_1","seq":2,"timestamp":"2026-12-04T10:00:01Z","instance_id":"gui","engine_pid":505,"provider":"openai","request_id":"req_p1","rpc_id":42,"execution_id":"proc:505:900:1","execution_kind":"terminal","tool_name":"start_process","event_type":"request.completed","status":"completed","duration_ms":20,"arg_summary":{"executable":"node"}},
+                {"schema":1,"event_id":"pa_2","seq":3,"timestamp":"2026-12-04T10:00:02Z","instance_id":"gui","engine_pid":505,"provider":"openai","request_id":"req_p2","rpc_id":43,"execution_id":"proc:505:900:1","execution_kind":"terminal","tool_name":"read_process_output","event_type":"request.completed","status":"completed","duration_ms":5},
+                {"schema":1,"event_id":"pa_3","seq":4,"timestamp":"2026-12-04T10:00:03Z","instance_id":"gui","engine_pid":505,"provider":"openai","request_id":"req_p3","rpc_id":44,"tool_name":"read_file","event_type":"request.completed","status":"completed","duration_ms":3,"arg_summary":{"target":"README.md"}},
+                {"schema":1,"event_id":"pa_eng_2","seq":5,"timestamp":"2026-12-04T10:00:04Z","engine_pid":505,"provider":"openai","event_type":"engine.stopping","status":"terminated"}
+              ]
+            }
+            """))
+        {
+            pkgACenter.ApplyApiResponse(pkgADoc.RootElement);
+        }
+        Require(pkgACenter.TotalCount == 3 && pkgACenter.EngineEvents.Count == 2 && pkgACenter.Engines.Count == 1,
+            "M2 Package A keeps engine.started/stopping separate from tool call count");
+        var p1 = pkgACenter.Rows.Single(r => r.RequestId == "req_p1");
+        Require(p1.RpcIdDisplay == "42" && p1.SessionIdDisplay == "未提供" && p1.TaskIdDisplay == "未提供" && p1.CardTarget == "node",
+            "M2 Package A preserves rpc_id, target summary, and explicit 未提供 for absent session/task");
+        pkgACenter.FilterByExecution("proc:505:900:1");
+        Require(pkgACenter.Rows.Count == 2 && pkgACenter.Rows.All(r => r.LinkedExecutionIds.Contains("proc:505:900:1")),
+            "M2 Package A execution filter matches all rows linked via LinkedExecutionIds");
+        pkgACenter.ClearExecutionFilter();
+        Require(pkgACenter.Rows.Count == 3, "M2 Package A clears execution filter cleanly");
     }
     finally { Directory.Delete(m2ObsTemp, true); }
-    Console.WriteLine("M2 OBSERVABILITY GUI CONTRACT TESTS PASSED (15/15)");
+    Console.WriteLine("M2 OBSERVABILITY GUI CONTRACT TESTS PASSED (23/23)");
     return;
 }
 try {

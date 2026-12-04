@@ -34,6 +34,8 @@ M2 为 Local Desktop Commander 建立统一、只读、非阻塞的运行时调�
 
 - 公共管理 API v1 新增只读操作 `trace.query`（通过 `capabilities.operations` 暴露），支持 `limit`、`sinceSeqByEngine`（按引擎 PID 独立游标，避免多引擎 seq 互扰；保留 `sinceSeq` 单引擎兼容）、`provider`、`tool`、`status` 及可选多目录聚合 `extraDirs` / `sources.json`；对已退出的 `engine_pid` 自动将遗留活跃项修正为 `interrupted`，对缺少出生时间的快照标为 `unknown`。详见 [management-api.md](management-api.md)。
 - WPF GUI 新增第 7 页 **调用观测**：通过 `trace.query` 校验实例与路径后，支持 800ms 准实时只读多文件独立字节偏移刷新，提供总览计数、来源/状态/关键词筛选、选中调用详情与时间线、脱敏复制与导出，并对行缓存、事件去重集、执行体映射及单行 `LinkedExecutionIds`（≤ 64）施加有界上限。
+  - **简洁模式（默认）**：左侧卡片聚焦四要素（来源+操作性质、操作对象、时间与耗时、细分状态徽章），按工具名白名单固定分类为 `只读` / `改文件` / `终端`，并将失败细分为 `权限拒绝`、`工具策略拒绝`、`参数错误`、`进程中断`、`执行失败`。
+  - **高级模式（可一键切换，偏好独立持久化于 `%LOCALAPPDATA%\LocalDC\gui-preferences.json`）**：展开引擎三态运行状态与独立 `engine.started/stopping` 启停分隔线、技术详情（`Request ID`、`RPC ID`、`Engine PID`、`Client`、`Instance ID`、`Session ID`、`Task ID`）以及基于完整 `LinkedExecutionIds` 的一键执行体联动筛选。
 
 ## 5. 与 M1（Gemini 支线）协作契约
 

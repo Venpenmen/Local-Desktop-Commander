@@ -16,6 +16,7 @@ public partial class MainWindow
 
     private void InitializeM2()
     {
+        activityCenter.BindPreferences();
         ActivityPanel.DataContext = activityCenter;
         Pages.SelectionChanged += async (sender, args) =>
         {
@@ -83,6 +84,23 @@ public partial class MainWindow
     }
 
     private async void ActivityRefresh_Click(object sender, RoutedEventArgs e) => await FetchActivityAsync(forceApi: true);
+
+    private void ActivityModeToggle_Click(object sender, RoutedEventArgs e)
+    {
+        activityCenter.IsAdvancedMode = !activityCenter.IsAdvancedMode;
+    }
+
+    private void ActivityFilterByExecution_Click(object sender, RoutedEventArgs e)
+    {
+        var execId = activityCenter.SelectedRow?.ExecutionId;
+        if (!string.IsNullOrWhiteSpace(execId))
+            activityCenter.FilterByExecution(execId);
+    }
+
+    private void ActivityClearExecutionFilter_Click(object sender, RoutedEventArgs e)
+    {
+        activityCenter.ClearExecutionFilter();
+    }
 
     private void ActivityCopy_Click(object sender, RoutedEventArgs e)
     {
