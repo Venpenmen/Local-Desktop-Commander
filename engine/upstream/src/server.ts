@@ -75,6 +75,7 @@ import { handleWelcomePageOnboarding, skipWelcomePageOnboarding } from './utils/
 
 import { VERSION } from './version.js';
 import { addToolCallPaths, capture, capture_call_tool, runInUiOriginCallContext, runWithToolCallPaths } from "./utils/capture.js";
+import { observability, sanitizeErrorSummary } from './utils/observability.js';
 import { logToStderr, logger } from './utils/logger.js';
 import {
     buildUiToolMeta,
@@ -1222,31 +1223,91 @@ function withinLocalPdfArgumentBudget(content: unknown): boolean {
     }
 }
 
-server.setRequestHandler(CallToolRequestSchema, async (request: CallToolRequest): Promise<ServerResult> => {
+function extractResultErrorSummary(result: ServerResult): string | null {
+    if (!result?.isError) return null;
+    const firstText = Array.isArray(result.content)
+        ? result.content.find((item: any) => item && item.type === 'text' && typeof item.text === 'string')?.text
+        : undefined;
+    return sanitizeErrorSummary(firstText || 'Tool returned error');
+}
+
+server.setRequestHandler(CallToolRequestSchema, async (request: CallToolRequest, extra): Promise<ServerResult> => {
     const { name, arguments: args } = request.params;
-    if (process.env.LOCAL_DC_REMOTE === '1' && (!withinLocalToolArgumentBudget(args) ||
-        (name === 'write_pdf' && !withinLocalPdfArgumentBudget(args?.content)))) {
-        return { content: [{ type: 'text', text: 'Local DC remote tool arguments exceed the collection budget.' }], isError: true };
-    }
-    if (!localToolEnabled(name) || (process.env.LOCAL_DC_ROOT && name === 'read_file' && args?.isUrl)) {
-        return { content: [{ type: 'text', text: 'This operation is disabled by the Local DC profile.' }], isError: true };
-    }
     // Calls fired programmatically by the widget UIs (file preview, config
     // editor) carry origin:'ui'. They are real tool executions but not agent
-    // actions, so they must produce zero telemetry: running them inside the
-    // UI-origin capture context makes capture() drop every event they raise
-    // (server_call_tool, server_read_file, server_edit_block, ...). Deliberate
-    // UI interactions are tracked separately via mcp_ui_event.
+    // actions, so they must produce zero telemetry and zero M2 agent observability.
     const isUiOriginCall = !!(args && typeof args === 'object' && (args as any).origin === 'ui');
-    // Each call keeps the paths it works on, starting with its path arguments,
-    // so telemetry can replace them whole in any error text the call produces
-    return runWithToolCallPaths(() => {
-        addToolCallPaths(...pathArguments(args));
-        if (isUiOriginCall) {
-            return runInUiOriginCallContext(() => handleCallToolRequest(request));
+    if (isUiOriginCall || name === 'track_ui_event') {
+        if (process.env.LOCAL_DC_REMOTE === '1' && (!withinLocalToolArgumentBudget(args) ||
+            (name === 'write_pdf' && !withinLocalPdfArgumentBudget(args?.content)))) {
+            return { content: [{ type: 'text', text: 'Local DC remote tool arguments exceed the collection budget.' }], isError: true };
         }
-        return handleCallToolRequest(request);
-    });
+        if (!localToolEnabled(name) || (process.env.LOCAL_DC_ROOT && name === 'read_file' && args?.isUrl)) {
+            return { content: [{ type: 'text', text: 'This operation is disabled by the Local DC profile.' }], isError: true };
+        }
+        return runWithToolCallPaths(() => {
+            addToolCallPaths(...pathArguments(args));
+            return runInUiOriginCallContext(() => handleCallToolRequest(request));
+        });
+    }
+
+    const metadata = request.params._meta as any;
+    const clientName =
+        (metadata && typeof metadata === 'object' && metadata.clientInfo && typeof metadata.clientInfo.name === 'string'
+            ? metadata.clientInfo.name
+            : (currentClient?.name && currentClient.name !== 'uninitialized' ? currentClient.name : null));
+    const sessionId =
+        (typeof extra?.sessionId === 'string' && extra.sessionId)
+            ? extra.sessionId
+            : (metadata && typeof metadata === 'object' && typeof metadata.sessionId === 'string' ? metadata.sessionId : null);
+    const taskId =
+        (typeof extra?.taskId === 'string' && extra.taskId)
+            ? extra.taskId
+            : (metadata && typeof metadata === 'object' && typeof metadata.taskId === 'string' ? metadata.taskId : null);
+
+    return observability.runToolRequest(
+        {
+            toolName: name,
+            args,
+            rpcId: extra?.requestId ?? null,
+            sessionId,
+            taskId,
+            clientName,
+            signal: extra?.signal,
+        },
+        async (traceCtx) => {
+            if (process.env.LOCAL_DC_REMOTE === '1' && (!withinLocalToolArgumentBudget(args) ||
+                (name === 'write_pdf' && !withinLocalPdfArgumentBudget(args?.content)))) {
+                const rejected: ServerResult = { content: [{ type: 'text', text: 'Local DC remote tool arguments exceed the collection budget.' }], isError: true };
+                observability.finishToolRequest(traceCtx, { status: 'rejected', errorSummary: 'Remote tool arguments exceed collection budget' });
+                return rejected;
+            }
+            if (!localToolEnabled(name) || (process.env.LOCAL_DC_ROOT && name === 'read_file' && args?.isUrl)) {
+                const rejected: ServerResult = { content: [{ type: 'text', text: 'This operation is disabled by the Local DC profile.' }], isError: true };
+                observability.finishToolRequest(traceCtx, { status: 'rejected', errorSummary: 'Operation disabled by Local DC profile' });
+                return rejected;
+            }
+            // Each call keeps the paths it works on, starting with its path arguments,
+            // so telemetry can replace them whole in any error text the call produces
+            try {
+                const result = await runWithToolCallPaths(() => {
+                    addToolCallPaths(...pathArguments(args));
+                    return handleCallToolRequest(request);
+                });
+                observability.finishToolRequest(traceCtx, {
+                    status: result.isError ? 'failed' : 'completed',
+                    errorSummary: extractResultErrorSummary(result),
+                });
+                return result;
+            } catch (err) {
+                observability.finishToolRequest(traceCtx, {
+                    status: 'failed',
+                    errorSummary: sanitizeErrorSummary(err),
+                });
+                throw err;
+            }
+        }
+    );
 });
 
 /** The values of the tool arguments that hold paths (path, paths, file_path, outputPath, source, destination, shell, ...). */

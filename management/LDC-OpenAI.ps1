@@ -47,10 +47,12 @@ function Get-LdcOpenAiDescriptor($Health) {
 
 function Invoke-LdcOpenAiLaunch($Version,[string]$RunMode) {
     $saved = @{}
-    foreach ($name in 'HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','NO_PROXY','CONTROL_PLANE_HTTP_PROXY','CONTROL_PLANE_API_KEY') {
+    foreach ($name in 'HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','NO_PROXY','CONTROL_PLANE_HTTP_PROXY','CONTROL_PLANE_API_KEY','LOCAL_DC_INSTANCE_KEY','LOCAL_DC_PROVIDER') {
         $saved[$name] = [Environment]::GetEnvironmentVariable($name,'Process')
     }
     try {
+        $env:LOCAL_DC_INSTANCE_KEY = $script:Instance.key
+        $env:LOCAL_DC_PROVIDER = 'openai'
         & $script:LdcOpenAiHelper -Action Prepare
         $global:LASTEXITCODE = 0
         if ($RunMode -eq 'terminal') { & $Version.Launcher -Action Start -Terminal }

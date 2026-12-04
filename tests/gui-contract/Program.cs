@@ -2,9 +2,140 @@ using System.Text.Json;
 using LocalDC.Gui;
 
 var workspace = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", ".."));
-if (args.Length > 0) workspace = Path.GetFullPath(args[0]);
+var m2Only = args.Contains("--m2-only", StringComparer.OrdinalIgnoreCase);
+var pathArg = args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordinal));
+if (pathArg is not null) workspace = Path.GetFullPath(pathArg);
 var client = new ManagementClient(workspace);
 static void Require(bool value, string description) {if(!value)throw new Exception("FAIL "+description);Console.WriteLine("PASS "+description);}
+if (m2Only)
+{
+    var m2State = await client.RequestAsync("state");
+    var m2Caps = await client.RequestAsync("capabilities");
+    Require(m2Caps.GetProperty("operations").EnumerateArray().Any(x => x.GetString() == "trace.query"),
+        "M2 trace.query announced in capabilities");
+    var m2Trace = await client.RequestAsync("trace.query", new { limit = 20 });
+    Require(m2Trace.GetProperty("schema").GetInt32() == 1 && m2Trace.TryGetProperty("events", out _),
+        "M2 trace.query management API roundtrip");
+    var m2Activity = new M2ActivityCenter();
+    var currentPid = Environment.ProcessId;
+    using (var syntheticTrace = JsonDocument.Parse(
+        """
+        {
+          "schema": 1,
+          "engineAlive": true,
+          "engines": [
+            {"engine_pid": 999998, "engineAlive": false, "provider": "openai"},
+            {"engine_pid": __PID__, "engineAlive": true, "provider": "gemini"}
+          ],
+          "events": [
+            {"schema":1,"event_id":"m2_1","seq":1,"timestamp":"2026-12-03T11:55:01Z","engine_pid":999998,"provider":"openai","request_id":"req_1","tool_name":"start_process","event_type":"request.received","status":"running","arg_summary":{"executable":"node"}},
+            {"schema":1,"event_id":"m2_2","seq":2,"timestamp":"2026-12-03T11:55:02Z","engine_pid":999998,"provider":"openai","request_id":"req_1","execution_id":"proc:999998:100:1","execution_kind":"terminal","tool_name":"start_process","event_type":"execution.started","status":"running"},
+            {"schema":1,"event_id":"m2_3","seq":3,"timestamp":"2026-12-03T11:55:03Z","engine_pid":999998,"provider":"openai","request_id":"req_1","execution_id":"proc:999998:100:1","execution_kind":"terminal","tool_name":"start_process","event_type":"request.completed","status":"completed","duration_ms":2000,"detached":true},
+            {"schema":1,"event_id":"m2_4","seq":4,"timestamp":"2026-12-03T11:55:04Z","engine_pid":__PID__,"provider":"gemini","request_id":"req_2","tool_name":"read_file","event_type":"request.failed","status":"failed","duration_ms":15,"error_summary":"Authorization: Bearer SuperSecretBearer99999 and sk-secret1234567890"},
+            {"schema":1,"event_id":"m2_5","seq":5,"timestamp":"2026-12-03T11:55:05Z","engine_pid":__PID__,"provider":"gemini","request_id":"req_live","tool_name":"start_process","event_type":"request.received","status":"running"}
+          ]
+        }
+        """.Replace("__PID__", currentPid.ToString())))
+    {
+        m2Activity.ApplyApiResponse(syntheticTrace.RootElement);
+    }
+    Require(m2Activity.TotalCount == 3, "M2 aggregates events by request_id");
+    Require(m2Activity.Rows.Any(r => r.RequestId == "req_1" && r.EffectiveStatus == "interrupted"),
+        "M2 marks dead-PID active execution as interrupted");
+    Require(m2Activity.Rows.Any(r => r.RequestId == "req_live" && r.EffectiveStatus == "running"),
+        "M2 keeps alive engine request running alongside dead engine");
+    Require(m2Activity.Rows.Any(r => r.RequestId == "req_2" && !r.ErrorSummary.Contains("SuperSecretBearer99999") && !r.ErrorSummary.Contains("sk-secret1234567890")),
+        "M2 redacts Authorization Bearer and sk- tokens in GUI model");
+    m2Activity.ProviderFilter = "Gemini";
+    Require(m2Activity.Rows.Count == 2 && m2Activity.Rows.All(r => r.ProviderLabel == "Gemini"),
+        "M2 provider filter isolates Gemini calls");
+
+    var m2ObsTemp = Path.Combine(Path.GetTempPath(), "ldc-m2-direct-" + Guid.NewGuid().ToString("N"));
+    Directory.CreateDirectory(m2ObsTemp);
+    try
+    {
+        // 1. Three-state process liveness check (alive / unknown / dead)
+        using var selfProc = System.Diagnostics.Process.GetCurrentProcess();
+        var selfBirth = selfProc.StartTime.ToUniversalTime().ToString("o");
+        Require(M2ActivityCenter.GetProcessState(currentPid, selfBirth) == "alive",
+            "M2 GetProcessState returns alive for verified PID + birth_utc");
+        Require(M2ActivityCenter.GetProcessState(currentPid, null) == "unknown" &&
+            M2ActivityCenter.GetProcessState(currentPid, "") == "unknown",
+            "M2 GetProcessState returns unknown when birth_utc is missing");
+        Require(M2ActivityCenter.GetProcessState(999998, "2026-12-03T11:50:00Z") == "dead",
+            "M2 GetProcessState returns dead for non-existent PID");
+
+        // 2. Per-PID partial-line incremental read & multi-PID independent files
+        var eventsFileA = Path.Combine(m2ObsTemp, "events.101.jsonl");
+        var archiveFileA = Path.Combine(m2ObsTemp, "events.101.1.jsonl");
+        var eventsFileB = Path.Combine(m2ObsTemp, "events.202.jsonl");
+        var line1 = "{\"schema\":1,\"event_id\":\"d1\",\"seq\":1,\"timestamp\":\"2026-12-03T12:00:00Z\",\"engine_pid\":101,\"provider\":\"openai\",\"request_id\":\"req_d1\",\"tool_name\":\"list_directory\",\"event_type\":\"request.completed\",\"status\":\"completed\",\"duration_ms\":9}\n";
+        var line2 = "{\"schema\":1,\"event_id\":\"d2\",\"seq\":2,\"timestamp\":\"2026-12-03T12:00:01Z\",\"engine_pid\":101,\"provider\":\"openai\",\"request_id\":\"req_d2\",\"tool_name\":\"get_file_info\",\"event_type\":\"request.completed\",\"status\":\"completed\",\"duration_ms\":5}\n";
+        var lineB1 = "{\"schema\":1,\"event_id\":\"b1\",\"seq\":1,\"timestamp\":\"2026-12-03T12:00:01Z\",\"engine_pid\":202,\"provider\":\"gemini\",\"request_id\":\"req_b1\",\"tool_name\":\"read_file\",\"event_type\":\"request.completed\",\"status\":\"completed\",\"duration_ms\":6}\n";
+        var half = line1.Length / 2;
+        File.WriteAllText(eventsFileA, line1[..half]);
+        File.WriteAllText(eventsFileB, lineB1);
+        var directCenter = new M2ActivityCenter();
+        Require(directCenter.TryReadDirectIncremental(m2ObsTemp) && directCenter.TotalCount == 1 &&
+            directCenter.Rows.Any(r => r.RequestId == "req_b1"),
+            "M2 partial line on PID A does not block PID B or lose event");
+        File.AppendAllText(eventsFileA, line1[half..]);
+        Require(directCenter.TryReadDirectIncremental(m2ObsTemp) && directCenter.TotalCount == 2 && directCenter.SuccessCount == 2,
+            "M2 completes partial line on next tick without data loss");
+
+        // 3. Per-PID rotation continuity: rotate events.101.jsonl -> events.101.1.jsonl
+        var line3 = "{\"schema\":1,\"event_id\":\"d3\",\"seq\":3,\"timestamp\":\"2026-12-03T12:00:02Z\",\"engine_pid\":101,\"provider\":\"openai\",\"request_id\":\"req_d3\",\"tool_name\":\"read_file\",\"event_type\":\"request.completed\",\"status\":\"completed\",\"duration_ms\":7}\n";
+        File.AppendAllText(eventsFileA, line2);
+        File.Move(eventsFileA, archiveFileA);
+        File.WriteAllText(eventsFileA, line3);
+        Require(directCenter.TryReadDirectIncremental(m2ObsTemp) && directCenter.TotalCount == 4 &&
+            directCenter.Rows.Any(r => r.RequestId == "req_d2") && directCenter.Rows.Any(r => r.RequestId == "req_d3"),
+            "M2 per-PID rotation drains unread tail of events.<pid>.1.jsonl before reading new events.<pid>.jsonl");
+
+        // 4. Bounded caches: rows, seenEventIds, executionToRequest, and per-row LinkedExecutionIds
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < M2ActivityCenter.MaxLinkedExecutionsPerRow + 20; i++)
+        {
+            sb.Append("{\"schema\":1,\"event_id\":\"lnk_").Append(i)
+              .Append("\",\"seq\":").Append(10 + i)
+              .Append(",\"timestamp\":\"2026-12-03T12:00:30Z\",\"engine_pid\":101,\"provider\":\"openai\",\"request_id\":\"req_many_exec\",\"execution_id\":\"proc:101:")
+              .Append(i).Append(":1\",\"execution_kind\":\"terminal\",\"tool_name\":\"start_process\",\"event_type\":\"execution.started\",\"status\":\"running\"}\n");
+        }
+        for (int i = 0; i < M2ActivityCenter.MaxTrackedRows + 50; i++)
+        {
+            sb.Append("{\"schema\":1,\"event_id\":\"cap_").Append(i)
+              .Append("\",\"seq\":").Append(200 + i)
+              .Append(",\"timestamp\":\"2026-12-03T12:01:00Z\",\"engine_pid\":101,\"provider\":\"openai\",\"request_id\":\"req_cap_")
+              .Append(i).Append("\",\"execution_id\":\"proc:101:").Append(1000 + i)
+              .Append(":1\",\"execution_kind\":\"terminal\",\"tool_name\":\"start_process\",\"event_type\":\"request.completed\",\"status\":\"completed\",\"duration_ms\":1}\n");
+        }
+        File.AppendAllText(eventsFileA, sb.ToString());
+        Require(directCenter.TryReadDirectIncremental(m2ObsTemp) &&
+            directCenter.TotalCount <= M2ActivityCenter.MaxTrackedRows &&
+            directCenter.SeenEventCount <= M2ActivityCenter.MaxSeenEvents &&
+            directCenter.ExecutionMappingCount <= M2ActivityCenter.MaxExecutionMappings,
+            "M2 bounds tracked rows, seenEventIds, and executionToRequest caches");
+
+        var linkedCenter = new M2ActivityCenter();
+        var linkedDir = Path.Combine(m2ObsTemp, "linked");
+        Directory.CreateDirectory(linkedDir);
+        var linkedSb = new System.Text.StringBuilder();
+        for (int i = 0; i < M2ActivityCenter.MaxLinkedExecutionsPerRow + 25; i++)
+        {
+            linkedSb.Append("{\"schema\":1,\"event_id\":\"le_").Append(i)
+              .Append("\",\"seq\":").Append(i + 1)
+              .Append(",\"timestamp\":\"2026-12-03T12:02:00Z\",\"engine_pid\":303,\"provider\":\"openai\",\"request_id\":\"req_bound\",\"execution_id\":\"proc:303:")
+              .Append(i).Append(":1\",\"execution_kind\":\"terminal\",\"tool_name\":\"start_process\",\"event_type\":\"execution.started\",\"status\":\"running\"}\n");
+        }
+        File.WriteAllText(Path.Combine(linkedDir, "events.303.jsonl"), linkedSb.ToString());
+        Require(linkedCenter.TryReadDirectIncremental(linkedDir) &&
+            linkedCenter.Rows.Single(r => r.RequestId == "req_bound").LinkedExecutionIds.Count == M2ActivityCenter.MaxLinkedExecutionsPerRow,
+            "M2 bounds per-row LinkedExecutionIds at MaxLinkedExecutionsPerRow");
+    }
+    finally { Directory.Delete(m2ObsTemp, true); }
+    Console.WriteLine("M2 OBSERVABILITY GUI CONTRACT TESTS PASSED (15/15)");
+    return;
+}
 try {
     await client.RequestAsync("config.get");
     throw new Exception("unbound client accepted config.get");
@@ -349,4 +480,60 @@ try
 }
 finally {Directory.Delete(zipRoot,true);}
 Console.WriteLine("B5 GUI CONTRACT TESTS PASSED");
+
+// M2 Observability GUI contract tests
+Require(caps.GetProperty("operations").EnumerateArray().Any(x => x.GetString() == "trace.query"),
+    "M2 trace.query announced in capabilities");
+var traceReply = await client.RequestAsync("trace.query", new { limit = 20 });
+Require(traceReply.GetProperty("schema").GetInt32() == 1 && traceReply.TryGetProperty("events", out _),
+    "M2 trace.query management API roundtrip");
+var activity = new M2ActivityCenter();
+using (var syntheticTrace = JsonDocument.Parse(
+    """
+    {
+      "schema": 1,
+      "engineAlive": false,
+      "active": {
+        "engine_pid": 999998,
+        "engine_birth_utc": "2026-12-03T11:50:00Z",
+        "active_requests": [],
+        "active_executions": []
+      },
+      "events": [
+        {"schema":1,"event_id":"m2_1","seq":1,"timestamp":"2026-12-03T11:55:01Z","engine_pid":999998,"provider":"openai","request_id":"req_1","tool_name":"start_process","event_type":"request.received","status":"running","arg_summary":{"executable":"node"}},
+        {"schema":1,"event_id":"m2_2","seq":2,"timestamp":"2026-12-03T11:55:02Z","engine_pid":999998,"provider":"openai","request_id":"req_1","execution_id":"proc:999998:100:1","execution_kind":"terminal","tool_name":"start_process","event_type":"execution.started","status":"running"},
+        {"schema":1,"event_id":"m2_3","seq":3,"timestamp":"2026-12-03T11:55:03Z","engine_pid":999998,"provider":"openai","request_id":"req_1","execution_id":"proc:999998:100:1","execution_kind":"terminal","tool_name":"start_process","event_type":"request.completed","status":"completed","duration_ms":2000,"detached":true},
+        {"schema":1,"event_id":"m2_4","seq":4,"timestamp":"2026-12-03T11:55:04Z","engine_pid":999998,"provider":"gemini","request_id":"req_2","tool_name":"read_file","event_type":"request.failed","status":"failed","duration_ms":15,"error_summary":"Bearer sk-secret1234567890"}
+      ]
+    }
+    """))
+{
+    activity.ApplyApiResponse(syntheticTrace.RootElement);
+}
+Require(activity.TotalCount == 2, "M2 aggregates events by request_id");
+Require(activity.Rows.Any(r => r.RequestId == "req_1" && r.EffectiveStatus == "interrupted"),
+    "M2 marks dead-PID active execution as interrupted");
+Require(activity.Rows.Any(r => r.RequestId == "req_2" && !r.ErrorSummary.Contains("sk-secret1234567890")),
+    "M2 redacts sensitive error summaries in GUI model");
+activity.ProviderFilter = "Gemini";
+Require(activity.Rows.Count == 1 && activity.Rows[0].ProviderLabel == "Gemini",
+    "M2 provider filter isolates Gemini calls");
+activity.ProviderFilter = "全部";
+
+var obsTemp = Path.Combine(Path.GetTempPath(), "ldc-m2-direct-" + Guid.NewGuid().ToString("N"));
+Directory.CreateDirectory(obsTemp);
+try
+{
+    File.WriteAllText(Path.Combine(obsTemp, "events.jsonl"),
+        "{\"schema\":1,\"event_id\":\"d1\",\"seq\":1,\"timestamp\":\"2026-12-03T12:00:00Z\",\"engine_pid\":1,\"provider\":\"openai\",\"request_id\":\"req_d1\",\"tool_name\":\"list_directory\",\"event_type\":\"request.completed\",\"status\":\"completed\",\"duration_ms\":9}\n");
+    var directCenter = new M2ActivityCenter();
+    Require(directCenter.TryReadDirectIncremental(obsTemp) && directCenter.TotalCount == 1 && directCenter.SuccessCount == 1,
+        "M2 direct incremental JSONL read ingests events");
+    File.AppendAllText(Path.Combine(obsTemp, "events.jsonl"),
+        "{\"schema\":1,\"event_id\":\"d2\",\"seq\":2,\"timestamp\":\"2026-12-03T12:00:01Z\",\"engine_pid\":1,\"provider\":\"gemini\",\"request_id\":\"req_d2\",\"tool_name\":\"get_file_info\",\"event_type\":\"request.completed\",\"status\":\"completed\",\"duration_ms\":5}\n");
+    Require(directCenter.TryReadDirectIncremental(obsTemp) && directCenter.TotalCount == 2 && directCenter.SuccessCount == 2,
+        "M2 direct incremental JSONL read appends new offset without duplication");
+}
+finally { Directory.Delete(obsTemp, true); }
+Console.WriteLine("M2 OBSERVABILITY GUI CONTRACT TESTS PASSED");
 Console.WriteLine("GUI CONTRACT TESTS PASSED");

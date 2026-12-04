@@ -141,7 +141,7 @@ function Invoke-LdcRequest {
         }
         $reply.instance = $script:Instance.key
         $reply.result = switch ($operation) {
-            capabilities { $operations=@('capabilities','state','config.get','versions','events','logs','task.get','extensions','diagnose','start','stop','restart','rollback','select','root.set','access.set','network.set','version.install','version.remove','version.verify','version.activate')
+            capabilities { $operations=@('capabilities','state','config.get','versions','events','logs','trace.query','task.get','extensions','diagnose','start','stop','restart','rollback','select','root.set','access.set','network.set','version.install','version.remove','version.verify','version.activate')
                 if ($script:Instance.transport -eq 'local-dev') { $operations = @($operations | Where-Object { $_ -notin 'diagnose','network.set' }) }
                 @{protocol=1; operations=$operations; transports=@(Get-LdcTransportDescriptors $null)}
             }
@@ -151,6 +151,7 @@ function Invoke-LdcRequest {
             'version.verify' { Test-LdcVersionIntegrity ([string]$Request.arguments.id) }
             events { ,@(Get-LdcEvents) }
             logs { Get-LdcLogs }
+            'trace.query' { Get-LdcTraceQuery $Request.arguments }
             'task.get' {
                 $task = Get-LdcRecentTask
                 if ($Request.arguments.id -and $Request.arguments.id -ne $task.id) { throw 'TASK_NOT_FOUND' }
