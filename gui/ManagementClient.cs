@@ -39,8 +39,9 @@ public sealed class ManagementClient(string root)
             info.ArgumentList.Add(arg);
 
         using var process = Process.Start(info) ?? throw new IOException("管理 CLI 子进程启动失败");
-        var output = process.StandardOutput.ReadToEndAsync();
-        var errors = process.StandardError.ReadToEndAsync();
+        using var timer = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(90));
+        // Read exactly one JSON line; never block on ReadToEndAsync/stderr EOF if a detached child inherited a pipe handle.
+        var outputLine = process.StandardOutput.ReadLineAsync(timer.Token);
         var request = new Dictionary<string, object?>
         {
             ["protocol"] = 1, ["id"] = id, ["operation"] = operation,
@@ -50,15 +51,17 @@ public sealed class ManagementClient(string root)
         await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(request));
         process.StandardInput.Close();
 
-        using var timer = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(90));
-        try { await process.WaitForExitAsync(timer.Token); }
+        string? raw;
+        try
+        {
+            raw = await outputLine;
+            await process.WaitForExitAsync(timer.Token);
+        }
         catch (OperationCanceledException)
         {
             // The operation might still be running. Do NOT repeat the mutation.
             throw new TimeoutException("管理调用超时，操作结果未知。请先刷新实际状态，不要重复提交。");
         }
-        var raw = await output;
-        _ = await errors; // stderr is deliberately never rendered; it may contain private paths.
         if (string.IsNullOrWhiteSpace(raw))
             throw new IOException("管理接口未返回 JSON，请核实目标工作区和运行环境");
 
