@@ -33,6 +33,8 @@ public partial class MainWindow
         ProxyAddress.Text = proxy ?? "";
         ProxyAddress.IsEnabled = vm.CanManageHosted &&
             (ProxyMode.SelectedValue as string) == "manual";
+        if (OpenAiTunnelId is not null)
+            OpenAiTunnelId.Text = vm.Get("configuration", "tunnelId") ?? "";
     }
     private void ProxyMode_Changed(object sender, SelectionChangedEventArgs e)
     {
@@ -153,6 +155,83 @@ public partial class MainWindow
         });
         if (completed)
             vm.Message = "代理目标已保存；运行中的代理使用状态未知，请手动重启并重新诊断。";
+    }
+    private async void OpenAiTunnelSave_Click(object sender, RoutedEventArgs e)
+    {
+        if (!vm.CanManageHosted) { vm.Message = "当前实例不支持 OpenAI Tunnel ID 配置。"; return; }
+        if (!vm.CanStart) { vm.Message = "请先停止 ChatGPT 通道，再修改 Tunnel ID。"; return; }
+        var tunnelId = (OpenAiTunnelId?.Text ?? "").Trim();
+        if (tunnelId.Length < 15 || !tunnelId.StartsWith("tunnel_", StringComparison.Ordinal))
+        {
+            vm.Message = "INVALID_ARGUMENT：Tunnel ID 需以 tunnel_ 开头（例如 tunnel_6b0e...）。";
+            return;
+        }
+        if (tunnelId == vm.Get("configuration", "tunnelId"))
+        {
+            vm.Message = "当前 Tunnel ID 未变化。";
+            return;
+        }
+        if (!Confirm($"确认将当前实例的 OpenAI Tunnel ID 更新为：\n{tunnelId}\n\n如更换了新隧道，请同步在下方保存对应的 Runtime Key。"))
+            return;
+        var completed = false;
+        await Run(async () =>
+        {
+            await Read();
+            if (!vm.CanManageHosted || networkRevision != vm.Get("configuration", "revision"))
+                throw new InvalidOperationException("REVISION_CONFLICT：请先重新读取当前配置");
+            await Mutate("tunnel.set", new
+            {
+                confirmed = true, revision = networkRevision, tunnelId
+            });
+            completed = true;
+            await Read();
+            LoadNetworkForm();
+        });
+        if (completed)
+            vm.Message = "OpenAI Tunnel ID 已保存；如需更换密钥请在下方保存 Runtime Key，再启动 ChatGPT 通道。";
+    }
+    private async void OpenAiCredentialSave_Click(object sender, RoutedEventArgs e)
+    {
+        if (!vm.CanManageHosted) { vm.Message = "当前实例不适用托管凭据操作。"; return; }
+        var secret = (OpenAiRuntimeSecret?.Password ?? "").Trim();
+        if (secret.Length < 8)
+        {
+            vm.Message = "INVALID_ARGUMENT：请输入有效的 OpenAI Runtime Key。";
+            return;
+        }
+        if (!Confirm("确认使用 Windows DPAPI 加密保存当前实例的 OpenAI Runtime Key？（不落明文、不进日志）"))
+            return;
+        try
+        {
+            var completed = false;
+            await Run(async () =>
+            {
+                await Mutate("credential.set", new { confirmed = true, secret });
+                completed = true;
+                await Read();
+            });
+            if (completed)
+                vm.Message = "OpenAI Runtime Key 已加密保存（DPAPI）。重启或启动 ChatGPT 通道后生效。";
+        }
+        finally
+        {
+            OpenAiRuntimeSecret?.Clear();
+        }
+    }
+    private async void OpenAiCredentialClear_Click(object sender, RoutedEventArgs e)
+    {
+        if (!vm.CanManageHosted) { vm.Message = "当前实例不适用托管凭据操作。"; return; }
+        if (!Confirm("确认清除当前实例已保存的 OpenAI DPAPI 凭据？这会影响下一次隧道鉴权。"))
+            return;
+        var completed = false;
+        await Run(async () =>
+        {
+            await Mutate("credential.clear", new { confirmed = true });
+            completed = true;
+            await Read();
+        });
+        if (completed)
+            vm.Message = "已清除当前实例的 OpenAI DPAPI 凭据。";
     }
     private async void CredentialConfigure_Click(object sender, RoutedEventArgs e)
         => await OpenCredentialConsoleAsync("Configure");

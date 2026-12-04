@@ -1,5 +1,29 @@
 ﻿$script:LdcOpenAiHelper = Join-Path $PSScriptRoot 'LDC-Stable.ps1'
 
+function Get-LdcOpenAiProfilePath {
+    if ($script:Versions -and $script:Versions.Count -gt 0) {
+        $selection = Get-LdcSelection
+        if ($selection -and $selection.target -and $script:Versions.ContainsKey([string]$selection.target.version)) {
+            $profile = [string]$script:Versions[[string]$selection.target.version].Profile
+            if ($profile) { return $profile }
+        }
+    }
+    Join-Path $script:Root 'engine\profile.local.yaml'
+}
+
+function Get-LdcOpenAiTunnelId {
+    $profile = Get-LdcOpenAiProfilePath
+    if (!$profile -or !(Test-Path -LiteralPath $profile -PathType Leaf)) { return $null }
+    Assert-LdcPlainPath $profile
+    foreach ($line in (Get-Content -LiteralPath $profile -Encoding UTF8)) {
+        if ($line -match '^\s*tunnel_id\s*:\s*"?([^"#\r\n]+?)"?\s*(?:#.*)?$') {
+            $val = $Matches[1].Trim()
+            if ($val) { return $val }
+        }
+    }
+    $null
+}
+
 function Get-LdcOpenAiSettings {
     . $script:LdcOpenAiHelper
     Assert-StorePath
@@ -8,7 +32,57 @@ function Get-LdcOpenAiSettings {
         $stored = Get-Content -LiteralPath $config -Raw -Encoding UTF8 | ConvertFrom-Json
         $proxy = Convert-LocalProxy ([string]$stored.proxy)
     }
-    @{proxy=$proxy; credentialConfigured=(Test-Path -LiteralPath $cred -PathType Leaf)}
+    @{proxy=$proxy; tunnelId=(Get-LdcOpenAiTunnelId); credentialConfigured=(Test-Path -LiteralPath $cred -PathType Leaf)}
+}
+
+function Set-LdcOpenAiTunnelId([string]$TunnelId) {
+    if ($null -eq $TunnelId) { throw 'INVALID_ARGUMENT' }
+    $normalized = $TunnelId.Trim()
+    if ($normalized -cnotmatch '^tunnel_[a-zA-Z0-9_-]{8,128}$') { throw 'INVALID_ARGUMENT' }
+    $obs = Get-LdcObservation
+    if ($obs.State -ne 'stopped') { throw 'STOP_BEFORE_CHANGE' }
+    $profile = Get-LdcOpenAiProfilePath
+    if (!$profile -or !(Test-Path -LiteralPath $profile -PathType Leaf)) { throw 'OPERATION_FAILED' }
+    Assert-LdcPlainPath $profile
+    $raw = [IO.File]::ReadAllText($profile, [Text.Encoding]::UTF8)
+    $updated = if ($raw -match '(?m)^(\s*tunnel_id\s*:\s*).*$') {
+        [regex]::Replace($raw, '(?m)^(\s*tunnel_id\s*:\s*).*$', ('$1"' + $normalized + '"'), 1)
+    } elseif ($raw -match '(?m)^control_plane\s*:\s*$') {
+        [regex]::Replace($raw, '(?m)^(control_plane\s*:\s*)$', ('$1' + "`r`n  tunnel_id: `"" + $normalized + '"'), 1)
+    } else {
+        throw 'OPERATION_FAILED'
+    }
+    $dir = Split-Path -Parent $profile
+    $tmp = Join-Path $dir ([guid]::NewGuid().ToString('N') + '.tmp')
+    try {
+        [IO.File]::WriteAllText($tmp, $updated, (New-Object Text.UTF8Encoding($false)))
+        [IO.File]::Replace($tmp, $profile, $tmp + '.old')
+    } finally {
+        if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) }
+        if ([IO.File]::Exists($tmp + '.old')) { [IO.File]::Delete($tmp + '.old') }
+    }
+}
+
+function Set-LdcOpenAiCredential([string]$Secret) {
+    . $script:LdcOpenAiHelper
+    Assert-StorePath
+    if ([string]::IsNullOrWhiteSpace($Secret)) { throw 'INVALID_ARGUMENT' }
+    $trimmed = $Secret.Trim()
+    if ($trimmed.Length -lt 8 -or $trimmed.Length -gt 512 -or $trimmed -match '[\r\n]') { throw 'INVALID_ARGUMENT' }
+    $secure = New-Object System.Security.SecureString
+    try {
+        foreach ($ch in $trimmed.ToCharArray()) { $secure.AppendChar($ch) }
+        $secure.MakeReadOnly()
+        Save-StoreText $cred ($secure | ConvertFrom-SecureString)
+    } finally {
+        $secure.Dispose()
+    }
+}
+
+function Clear-LdcOpenAiCredential {
+    . $script:LdcOpenAiHelper
+    Assert-StorePath
+    if ([IO.File]::Exists($cred)) { [IO.File]::Delete($cred) }
 }
 
 function Set-LdcOpenAiProxy($Proxy) {

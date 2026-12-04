@@ -31,7 +31,9 @@ function restrictFileAcl(file) {
     execFileSync(icacls, [file, '/inheritance:r', '/grant:r', `${user}:(M)`, 'SYSTEM:(F)'], {
       windowsHide: true, stdio: 'ignore', timeout: 8000
     });
-  } catch { /* best-effort ACL hardening; file remains inside user-owned runtime */ }
+  } catch (error) {
+    try { process.stderr.write(`ACL_WARNING: ${String(error?.code ?? error?.message ?? 'icacls_failed')}\n`); } catch {}
+  }
 }
 
 function readJsonBody(req, limit = 65536) {
@@ -97,6 +99,10 @@ async function main() {
     if (shutdownStarted) return;
     shutdownStarted = true;
     shuttingDown = true;
+    const drainUntil = Date.now() + 5000;
+    while (controlBusy && Date.now() < drainUntil) {
+      await new Promise(r => setTimeout(r, 50));
+    }
     try {
       if (server) {
         server.closeAllConnections?.();

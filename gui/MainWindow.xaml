@@ -367,11 +367,7 @@
                                     <TextBlock Text="{Binding GeminiToolHeadline, StringFormat=工具：{0}}" FontSize="12"
                                                Foreground="{DynamicResource Accent}" FontWeight="SemiBold"/>
                                     <TextBlock Text="{Binding GeminiPermissionHeadline, StringFormat=文件权限：{0}}" FontSize="12"
-                                               Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,6"/>
-                                    <WrapPanel Margin="0,0,0,8">
-                                        <CheckBox x:Name="GeminiEnableOAuth" Content="OAuth 网关" Margin="0,0,12,0" IsChecked="True"/>
-                                        <CheckBox x:Name="GeminiEnableTunnel" Content="公网隧道" IsChecked="True"/>
-                                    </WrapPanel>
+                                               Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,10"/>
                                     <WrapPanel IsEnabled="{Binding GeminiCanOperate}">
                                         <Button Content="启动" Click="GeminiStart_Click" IsEnabled="{Binding GeminiCanStart}"
                                                 Style="{StaticResource PrimaryButton}"/>
@@ -511,7 +507,9 @@
                                         </Border>
                                         <TextBlock Text="OAuth / PKCE 授权管理" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
                                     </StackPanel>
-                                    <TextBlock Text="{Binding GeminiOAuthSummary}" Style="{StaticResource Hint}" Margin="0,0,0,8"/>
+                                    <TextBlock Text="{Binding GeminiOAuthSummary}" Style="{StaticResource Hint}" Margin="0,0,0,6"/>
+                                    <TextBlock Text="首次在 Gemini 网页绑定或重新授权前，请先点击「一键预授权（5分钟）」，再在浏览器完成授权。"
+                                               Style="{StaticResource Hint}" Margin="0,0,0,8"/>
                                     <DockPanel Margin="0,0,0,8" IsEnabled="{Binding GeminiOAuthRunning}">
                                         <Button DockPanel.Dock="Right" Content="注册回调" Click="GeminiOAuthRegister_Click" Margin="8,0,0,0"/>
                                         <TextBox x:Name="GeminiOAuthCallback" ToolTip="粘贴 Gemini 页面提供的精确 Google OAuth 回调 URL"/>
@@ -967,16 +965,29 @@
                                         <Border Style="{StaticResource ScopeBadgeChatGpt}">
                                             <TextBlock Text="ChatGPT" Style="{StaticResource ScopeBadgeText}"/>
                                         </Border>
-                                        <TextBlock Text="OpenAI 传输凭据" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
+                                        <TextBlock Text="OpenAI 隧道与 DPAPI 凭据" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
                                     </StackPanel>
                                     <TextBlock Text="{Binding CredentialStatus}" Style="{StaticResource Hint}"
-                                               Margin="0,4,0,6"/>
-                                    <TextBlock Text="凭据仅通过原有 Windows DPAPI 交互界面更新；GUI 不读取或展示密钥。"
-                                               Style="{StaticResource Hint}" Margin="0,0,0,9"/>
-                                    <WrapPanel IsEnabled="{Binding CanManageHosted}">
-                                        <Button Content="安全配置 / 更换" Click="CredentialConfigure_Click"/>
-                                        <Button Content="清除已存凭据" Click="CredentialForget_Click"/>
-                                    </WrapPanel>
+                                               Margin="0,4,0,8"/>
+                                    <StackPanel IsEnabled="{Binding CanManageHosted}">
+                                        <TextBlock Text="OpenAI Tunnel ID（停止 ChatGPT 后可修改）" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                        <DockPanel Margin="0,0,0,10">
+                                            <Button DockPanel.Dock="Right" Content="保存 Tunnel ID" Click="OpenAiTunnelSave_Click"
+                                                    IsEnabled="{Binding CanStart}" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0"/>
+                                            <TextBox x:Name="OpenAiTunnelId" ToolTip="例如 tunnel_6b0e414cd37481918c8ddb38f39d9c4e"
+                                                     AutomationProperties.Name="OpenAI Tunnel ID"/>
+                                        </DockPanel>
+                                        <TextBlock Text="OpenAI Runtime Key（Windows DPAPI 加密保存，不回显明文、不进日志）"
+                                                   Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                        <DockPanel>
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                                                <Button Content="保存 Runtime Key" Click="OpenAiCredentialSave_Click" Style="{StaticResource PrimaryButton}"/>
+                                                <Button Content="清除已存凭据" Click="OpenAiCredentialClear_Click"/>
+                                            </StackPanel>
+                                            <PasswordBox x:Name="OpenAiRuntimeSecret" MinHeight="36" Padding="8,6"
+                                                         AutomationProperties.Name="OpenAI Runtime Key"/>
+                                        </DockPanel>
+                                    </StackPanel>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -1047,6 +1058,10 @@
                                         </StackPanel>
                                     </UniformGrid>
                                     <CheckBox x:Name="GeminiResetAuth" Content="更换 Issuer 时重置已有 OAuth 授权" Margin="0,0,0,8"/>
+                                    <WrapPanel Margin="0,0,0,8">
+                                        <CheckBox x:Name="GeminiEnableOAuth" Content="启动时启用 OAuth 网关（直连官网默认开启）" Margin="0,0,14,0" IsChecked="True"/>
+                                        <CheckBox x:Name="GeminiEnableTunnel" Content="启动时启用公网隧道" IsChecked="True"/>
+                                    </WrapPanel>
                                     <WrapPanel Margin="0,0,0,10" IsEnabled="{Binding GeminiCanStart}">
                                         <Button Content="保存隧道配置" Click="GeminiSaveTunnel_Click" Style="{StaticResource PrimaryButton}"/>
                                     </WrapPanel>

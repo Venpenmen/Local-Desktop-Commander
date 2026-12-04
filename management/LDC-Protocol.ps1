@@ -9,7 +9,7 @@ function Get-LdcConfiguration {
     }
     $openai = $null
     if ($script:Instance.transport -eq 'openai') { $openai = Get-LdcOpenAiSettings }
-    $config = [ordered]@{schema=1; instance=$script:Instance.key; target=$selection.target; rollback=$selection.rollback; roots=$roots; accessModes=$accessModes; proxy=$openai.proxy}
+    $config = [ordered]@{schema=1; instance=$script:Instance.key; target=$selection.target; rollback=$selection.rollback; roots=$roots; accessModes=$accessModes; proxy=$openai.proxy; tunnelId=$openai.tunnelId}
     $sha = [Security.Cryptography.SHA256]::Create()
     try {
         $revision = [BitConverter]::ToString($sha.ComputeHash($script:Utf8.GetBytes(($config | ConvertTo-Json -Compress -Depth 8)))).Replace('-','').ToLowerInvariant()
@@ -69,7 +69,7 @@ function Invoke-LdcMutation {
     if (!$Interactive -and !$Arguments.confirmed) { throw 'CONFIRMATION_REQUIRED' }
     Invoke-LdcLocked {
         $selection = Get-LdcSelection
-        if ($Operation -in 'select','root.set','access.set','network.set','version.install','version.remove','version.activate') {
+        if ($Operation -in 'select','root.set','access.set','network.set','tunnel.set','version.install','version.remove','version.activate') {
             if ((!$Interactive -or $Arguments.revision) -and $Arguments.revision -cne (Get-LdcConfiguration).revision) { throw 'REVISION_CONFLICT' }
         }
         $owner = Get-LdcProcess $PID
@@ -108,6 +108,9 @@ function Invoke-LdcMutation {
                     if (!(Set-LdcAccessMode $script:Versions[$Arguments.version] $Arguments.mode)) { $task.state = 'cancelled' }
                 }
                 'network.set' { Set-LdcOpenAiProxy $Arguments.proxy }
+                'tunnel.set' { Set-LdcOpenAiTunnelId ([string]$Arguments.tunnelId) }
+                'credential.set' { Set-LdcOpenAiCredential ([string]$Arguments.secret) }
+                'credential.clear' { Clear-LdcOpenAiCredential }
                 'version.install' { $task.details = Install-LdcVersionPackage $Arguments }
                 'version.remove' { $task.details = Remove-LdcVersionPackage ([string]$Arguments.id) }
                 'version.activate' { $task.details = Invoke-LdcManagedActivation $Arguments }
@@ -137,17 +140,17 @@ function Invoke-LdcRequest {
         if ($null -eq $id -or $operation -cnotmatch '^[a-z.]+$') { throw 'INVALID_REQUEST' }
         if ($Request.protocol -cne 1) { throw 'UNSUPPORTED_PROTOCOL' }
         if ($Request.instance -and $Request.instance -cne $script:Instance.key) { throw 'INSTANCE_MISMATCH' }
-        if ($script:Instance.transport -eq 'local-dev' -and $operation -in 'network.set','network.prompt','credential.configure','credential.forget','diagnose') {
+        if ($script:Instance.transport -eq 'local-dev' -and $operation -in 'network.set','network.prompt','tunnel.set','credential.set','credential.clear','credential.configure','credential.forget','diagnose') {
             throw 'UNSUPPORTED_ON_INSTANCE'
         }
         $reply.instance = $script:Instance.key
         $reply.result = switch ($operation) {
-            capabilities { $operations=@('capabilities','state','config.get','versions','events','logs','task.get','extensions','diagnose','start','stop','restart','rollback','select','root.set','access.set','network.set','version.install','version.remove','version.verify','version.activate',
+            capabilities { $operations=@('capabilities','state','config.get','versions','events','logs','task.get','extensions','diagnose','start','stop','restart','rollback','select','root.set','access.set','network.set','tunnel.set','credential.set','credential.clear','version.install','version.remove','version.verify','version.activate',
                 'gemini.state','gemini.config.get','gemini.config.set','gemini.start','gemini.stop','gemini.restart',
                 'gemini.tunnel.capabilities','gemini.tunnel.provider.get','gemini.tunnel.provider.set',
                 'gemini.tunnel.credential.set','gemini.tunnel.credential.clear','gemini.tunnel.check',
                 'gemini.oauth.status','gemini.oauth.register','gemini.oauth.arm','gemini.oauth.revoke','gemini.logs')
-                if ($script:Instance.transport -eq 'local-dev') { $operations = @($operations | Where-Object { $_ -notin 'diagnose','network.set' }) }
+                if ($script:Instance.transport -eq 'local-dev') { $operations = @($operations | Where-Object { $_ -notin 'diagnose','network.set','tunnel.set','credential.set','credential.clear' }) }
                 @{protocol=1; operations=$operations; transports=@(Get-LdcTransportDescriptors $null)}
             }
             state { Get-LdcSnapshot }
@@ -164,7 +167,7 @@ function Invoke-LdcRequest {
             extensions { ,@(Get-LdcExtensions) }
             diagnose { Get-LdcOpenAiDiagnosis }
             { $_ -like 'gemini.*' } { Invoke-LdcGeminiOperation $operation $Request.arguments -Interactive:$Interactive }
-            { $_ -in 'start','stop','restart','rollback','select','root.set','access.set','network.set','version.install','version.remove','version.activate' } { Invoke-LdcMutation $operation $Request.arguments -Interactive:$Interactive }
+            { $_ -in 'start','stop','restart','rollback','select','root.set','access.set','network.set','tunnel.set','credential.set','credential.clear','version.install','version.remove','version.activate' } { Invoke-LdcMutation $operation $Request.arguments -Interactive:$Interactive }
             { $_ -in 'credential.configure','credential.forget','network.prompt' } {
                 if (!$Interactive) { throw 'INTERACTIVE_REQUIRED' }
                 if ($_ -eq 'network.prompt') { Invoke-LdcLocked { & $script:LdcOpenAiHelper -Action Network } }

@@ -358,10 +358,24 @@ public sealed class GuiState : INotifyPropertyChanged
     public string GeminiCredentialSummary =>
         $"Cloudflare Named Token：{(Get("gemini", "connection", "tunnelCredentialsConfigured", "cloudflare-named") == "True" ? "已配置 (DPAPI)" : "未配置")}  ·  " +
         $"ngrok Token：{(Get("gemini", "connection", "tunnelCredentialsConfigured", "ngrok") == "True" ? "已配置 (DPAPI)" : "未配置")}";
-    public string GeminiOAuthSummary =>
-        Get("gemini", "connection", "mode") == "oauth"
-            ? $"OAuth 网关运行中 · 客户端：{(Get("gemini", "connection", "oauth", "clientRegistered") == "True" ? "已注册" : "未注册")} · 有效刷新授权：{Get("gemini", "connection", "oauth", "activeRefreshGrants") ?? "0"}"
-            : "OAuth 网关未启动（勾选 OAuth 后启动即可关联 Gemini 官方网页）";
+    public string GeminiOAuthSummary
+    {
+        get
+        {
+            if (Get("gemini", "connection", "mode") != "oauth")
+                return "OAuth 网关未启动（可在「运行设置 → Gemini」确认开启 OAuth 后启动）";
+            var registered = Get("gemini", "connection", "oauth", "clientRegistered") == "True" ? "已注册" : "未注册";
+            var grants = Get("gemini", "connection", "oauth", "activeRefreshGrants") ?? "0";
+            var armed = Get("gemini", "connection", "oauth", "preapprovalArmed") == "True";
+            var expiresRaw = Get("gemini", "connection", "oauth", "preapprovalExpiresAt");
+            var preapproval = armed
+                ? (DateTimeOffset.TryParse(expiresRaw, out var exp)
+                    ? $"已开启（有效至 {exp.ToLocalTime():HH:mm:ss}）"
+                    : "已开启（5分钟内有效）")
+                : "未开启";
+            return $"OAuth 网关运行中 · 客户端：{registered} · 有效刷新授权：{grants} · 本地预授权：{preapproval}";
+        }
+    }
     public bool GeminiOAuthRunning => GeminiCanStop && Get("gemini", "connection", "mode") == "oauth";
     public bool GeminiRestartRequired => Get("gemini", "fileAccess", "restartRequired") == "True";
 }

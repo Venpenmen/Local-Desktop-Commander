@@ -328,7 +328,10 @@ function Start-LdcGeminiCore {
             $liveProc = Get-LdcProcess $proc.Id
             if ($liveProc -and ($procBirth -eq 0 -or (Get-LdcBirth $liveProc) -eq $procBirth)) {
                 & (Join-Path $env:SystemRoot 'System32\taskkill.exe') /PID $proc.Id /T /F | Out-Null
-                $null = $proc.WaitForExit(6000)
+                $reclaimed = $proc.WaitForExit(6000)
+                if (!$reclaimed) {
+                    Write-LdcEvent 'gemini-start-timeout-unreclaimed' 'gemini' ([string]$cfg.target.toolMode) $proc.Id 1
+                }
             }
         }
         $after = Get-LdcGeminiObservation

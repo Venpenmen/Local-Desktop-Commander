@@ -22,6 +22,8 @@ function copyDirFast(srcDir, dstDir) {
   if (res.status >= 8) throw Error(`robocopy failed (${res.status}): ${srcDir} -> ${dstDir}`);
 }
 
+let instanceKey;
+try {
 await fs.cp(path.join(source, 'management'), path.join(project, 'management'), {
   recursive: true,
   filter: f => !['runtime', 'versions.json', 'instance.local.json'].includes(path.basename(f))
@@ -92,8 +94,6 @@ function ok(operation, args, instanceKey) {
 const report = { utc: new Date().toISOString(), cases: [] };
 const pass = name => { report.cases.push({ name, result: 'PASS' }); console.log(`PASS: ${name}`); };
 
-let instanceKey;
-try {
   // 1. Discovery
   const state0 = ok('state');
   instanceKey = state0.instance.key;
@@ -263,6 +263,39 @@ try {
   assert.ok(Array.isArray(logs.events));
   assert.ok(logs.events.length > 0);
   pass('clean Gemini shutdown and redacted audit logs');
+
+  // 11. Hosted OpenAI tunnel_id + inline DPAPI credential operations
+  assert.equal(cli('tunnel.set', { confirmed: true, revision: 'x', tunnelId: 'tunnel_1234567890' }, instanceKey).error.code, 'UNSUPPORTED_ON_INSTANCE');
+  assert.equal(cli('credential.set', { confirmed: true, secret: 'dummy_secret_value_12345' }, instanceKey).error.code, 'UNSUPPORTED_ON_INSTANCE');
+  assert.equal(cli('credential.clear', { confirmed: true }, instanceKey).error.code, 'UNSUPPORTED_ON_INSTANCE');
+
+  await fs.writeFile(
+    path.join(project, 'engine', 'profile.local.yaml'),
+    'config_version: 1\ncontrol_plane:\n  base_url: "https://api.openai.com"\n  tunnel_id: "tunnel_initial123456"\n  api_key: "env:CONTROL_PLANE_API_KEY"\n'
+  );
+  await fs.unlink(path.join(project, 'management', 'instance.local.json'));
+  const hostedState = ok('state');
+  const hostedKey = hostedState.instance.key;
+  assert.equal(hostedState.configuration.tunnelId, 'tunnel_initial123456');
+  assert.equal(cli('tunnel.set', { confirmed: true, revision: hostedState.configuration.revision, tunnelId: 'bad-id' }, hostedKey).error.code, 'INVALID_ARGUMENT');
+  ok('tunnel.set', { confirmed: true, revision: hostedState.configuration.revision, tunnelId: 'tunnel_updated_987654321' }, hostedKey);
+  const afterTunnel = ok('config.get', undefined, hostedKey);
+  assert.equal(afterTunnel.tunnelId, 'tunnel_updated_987654321');
+  assert.notEqual(afterTunnel.revision, hostedState.configuration.revision);
+
+  const testSecret = 'sk_test_inline_dpapi_value_9999';
+  ok('credential.set', { confirmed: true, secret: testSecret }, hostedKey);
+  const afterCred = ok('state', undefined, hostedKey);
+  const openaiTransport = afterCred.transports.find(t => t.id === 'openai');
+  assert.equal(openaiTransport.credentials.configured, true);
+  const dpapiPath = path.join(project, 'appdata', 'LocalDC-Instances', hostedKey, 'tunnel.dpapi');
+  assert.ok(existsSync(dpapiPath));
+  const dpapiText = await fs.readFile(dpapiPath, 'utf8');
+  assert.ok(!dpapiText.includes(testSecret), 'DPAPI file must not contain plaintext secret');
+  ok('credential.clear', { confirmed: true }, hostedKey);
+  const afterClear = ok('state', undefined, hostedKey);
+  assert.equal(afterClear.transports.find(t => t.id === 'openai').credentials.configured, false);
+  pass('hosted OpenAI tunnel.set and inline DPAPI credential.set/clear');
 
   console.log(JSON.stringify(report, null, 2));
 } finally {
