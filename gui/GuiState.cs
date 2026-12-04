@@ -321,8 +321,14 @@ public sealed class GuiState : INotifyPropertyChanged
     public bool GeminiCanOperate => Fresh && !Busy && GeminiAvailable;
     public bool GeminiCanStart => GeminiCanOperate && Get("gemini", "state") == "stopped";
     public bool GeminiCanStop => GeminiCanOperate && Get("gemini", "state") == "running";
+    public bool CanStartAny => (CanOperate && CanStart) || GeminiCanStart;
+    public bool CanStopAny => (CanOperate && CanStop) || GeminiCanStop;
     public string DualChannelHeaderSummary =>
         $"ChatGPT：{ActualState}  ·  Gemini：{GeminiActualState}";
+    public string GeminiToolDescription =>
+        Get("gemini", "state") == "running"
+            ? $"运行中 · 已暴露 {Get("gemini", "toolCount") ?? "—"} 项工具（模式：{Get("gemini", "fileAccess", "actual", "toolMode") ?? "—"} / {GeminiPermissionHeadline}）"
+            : $"未运行 · 目标模式：{Get("gemini", "fileAccess", "target", "toolMode") ?? "files"} / {GeminiPermissionHeadline}";
     public string GeminiServiceSummary =>
         Get("gemini", "state") == "running"
             ? $"PID {Get("gemini", "pid") ?? "—"} · 引擎 PID {Get("gemini", "enginePid") ?? "—"} · 模式 {Get("gemini", "fileAccess", "actual", "toolMode") ?? "—"}"
@@ -354,7 +360,7 @@ public sealed class GuiState : INotifyPropertyChanged
         $"ngrok Token：{(Get("gemini", "connection", "tunnelCredentialsConfigured", "ngrok") == "True" ? "已配置 (DPAPI)" : "未配置")}";
     public string GeminiOAuthSummary =>
         Get("gemini", "connection", "mode") == "oauth"
-            ? $"OAuth 网关运行中 · 客户端：{(Get("gemini", "connection", "oauth", "clientConfigured") == "True" ? "已注册" : "未注册")} · 有效授权：{Get("gemini", "connection", "oauth", "activeGrants") ?? "0"}"
+            ? $"OAuth 网关运行中 · 客户端：{(Get("gemini", "connection", "oauth", "clientRegistered") == "True" ? "已注册" : "未注册")} · 有效刷新授权：{Get("gemini", "connection", "oauth", "activeRefreshGrants") ?? "0"}"
             : "OAuth 网关未启动（勾选 OAuth 后启动即可关联 Gemini 官方网页）";
     public bool GeminiOAuthRunning => GeminiCanStop && Get("gemini", "connection", "mode") == "oauth";
     public bool GeminiRestartRequired => Get("gemini", "fileAccess", "restartRequired") == "True";

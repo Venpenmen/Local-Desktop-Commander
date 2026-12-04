@@ -101,7 +101,7 @@ static JsonElement MakeDualSnapshot(
             {
                 targetIssuer = "https://gemini.example.org",
                 mode = geminiConnMode,
-                oauth = geminiConnMode == "oauth" ? new { clientConfigured = oauthClientConfigured, activeGrants = oauthActiveGrants } : null,
+                oauth = geminiConnMode == "oauth" ? new { clientRegistered = oauthClientConfigured, activeRefreshGrants = oauthActiveGrants } : null,
                 publicTunnel = new { state = publicTunnelState, verified = publicTunnelVerified, provider = "cloudflare-named" },
                 tunnelProvider = "cloudflare-named",
                 tunnelCredentialsConfigured = new Dictionary<string, bool>
@@ -137,7 +137,8 @@ Require(vm.CanStop && vm.GeminiCanStop, "both channels can be running concurrent
 Require(vm.DualChannelHeaderSummary == "ChatGPT：运行中  ·  Gemini：运行中", "header summary reflects both running");
 Require(vm.PermissionHeadline == "Full" && vm.GeminiPermissionHeadline == "Restricted", "independent permission headlines for ChatGPT Full vs Gemini Restricted");
 Require(vm.GeminiToolHeadline == "14 项", "gemini tool count headline binds observed count");
-Require(vm.GeminiOAuthRunning && vm.GeminiOAuthSummary.Contains("有效授权：1"), "gemini OAuth active state and grant count bound");
+Require(vm.GeminiOAuthRunning && vm.GeminiOAuthSummary.Contains("有效刷新授权：1"), "gemini OAuth active state and grant count bound");
+Require(vm.CanStopAny && !vm.CanStartAny, "dual running state enables StopAll and disables StartAll");
 Require(vm.GeminiTunnelSummary.Contains("是 (verified)") && vm.GeminiCredentialSummary.Contains("已配置 (DPAPI)"), "gemini tunnel verified and DPAPI credential status bound");
 
 // 2. Independent stop transitions do NOT invalidate the sibling channel

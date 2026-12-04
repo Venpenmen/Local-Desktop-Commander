@@ -282,8 +282,11 @@ function Start-LdcGeminiCore {
     $instanceDir = Join-Path $script:GeminiRuntimeDir $script:GeminiInstanceId
     $null = [IO.Directory]::CreateDirectory($instanceDir)
     $stderrFile = Join-Path $instanceDir 'host-startup.err'
+    $stdoutFile = Join-Path $instanceDir 'host-startup.out'
     Assert-LdcPlainPath $stderrFile
+    Assert-LdcPlainPath $stdoutFile
     if (Test-Path -LiteralPath $stderrFile -PathType Leaf) { [IO.File]::Delete($stderrFile) }
+    if (Test-Path -LiteralPath $stdoutFile -PathType Leaf) { [IO.File]::Delete($stdoutFile) }
 
     $argList = @(
         ('"{0}"' -f $script:GeminiHostScript),
@@ -293,7 +296,7 @@ function Start-LdcGeminiCore {
     if ($Arguments.oauth -eq $true) { $argList += '--oauth' }
     if ($Arguments.tunnel -eq $true) { $argList += '--tunnel' }
 
-    $proc = Start-Process -FilePath $node -ArgumentList $argList -WorkingDirectory $script:GeminiPackageDir -WindowStyle Hidden -RedirectStandardError $stderrFile -PassThru
+    $proc = Start-Process -FilePath $node -ArgumentList $argList -WorkingDirectory $script:GeminiPackageDir -WindowStyle Hidden -RedirectStandardOutput $stdoutFile -RedirectStandardError $stderrFile -PassThru
     try {
         $wmi = Get-LdcProcess $proc.Id
         $procBirth = if ($wmi) { Get-LdcBirth $wmi } else { 0 }

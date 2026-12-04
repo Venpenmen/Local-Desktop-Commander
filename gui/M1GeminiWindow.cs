@@ -1,6 +1,6 @@
-using System.Text;
 using System.Text.Json;
 using System.Windows;
+using System.Windows.Controls;
 using Microsoft.Win32;
 
 namespace LocalDC.Gui;
@@ -9,20 +9,6 @@ public partial class MainWindow
 {
     private string? geminiConfigRevision;
     private string? geminiTunnelRevision;
-
-    private void SwitchToChatGpt_Click(object sender, RoutedEventArgs e)
-    {
-        if (Pages is not null) Pages.SelectedIndex = 0;
-    }
-
-    private void SwitchToGemini_Click(object sender, RoutedEventArgs e)
-    {
-        if (Pages is not null && GeminiPageTab is not null)
-        {
-            Pages.SelectedItem = GeminiPageTab;
-            _ = LoadGeminiFormsAsync();
-        }
-    }
 
     private async Task LoadGeminiFormsAsync()
     {
@@ -45,6 +31,94 @@ public partial class MainWindow
         {
             vm.Message = "读取 Gemini 配置失败：" + ex.Message;
         }
+    }
+
+    private async void StartAll_Click(object sender, RoutedEventArgs e)
+    {
+        if (!vm.CanStartAny) return;
+        var needChat = vm.CanOperate && vm.CanStart;
+        var needGemini = vm.GeminiCanStart;
+        var oauth = GeminiEnableOAuth?.IsChecked == true;
+        var tunnel = GeminiEnableTunnel?.IsChecked == true;
+        if (tunnel) oauth = true;
+        var access = vm.Get("gemini", "fileAccess", "target", "accessMode");
+        var mode = vm.Get("gemini", "fileAccess", "target", "toolMode");
+        var elevated = access == "full" || mode == "terminal";
+
+        var targets = new List<string>();
+        if (needChat) targets.Add("ChatGPT (OpenAI)");
+        if (needGemini) targets.Add($"Gemini（OAuth={(oauth ? "开" : "关")}，公网隧道={(tunnel ? "开" : "关")}）");
+        var prompt = "确认一键启动以下未运行通道？\n- " + string.Join("\n- ", targets);
+        if (needGemini && elevated)
+            prompt += "\n\n注意：Gemini 目标包含 Full 或完整终端模式（拥有当前 Windows 用户权限，非 OS 沙箱）。";
+        if (!Confirm(prompt)) return;
+
+        await Run(async () =>
+        {
+            if (needChat)
+                await Mutate("start", new { confirmed = true });
+            if (needGemini)
+            {
+                await client.RequestAsync("gemini.start", new
+                {
+                    confirmed = true,
+                    oauth,
+                    tunnel,
+                    riskAcknowledged = elevated
+                }, TimeSpan.FromSeconds(45));
+            }
+        });
+    }
+
+    private async void StopAll_Click(object sender, RoutedEventArgs e)
+    {
+        if (!vm.CanStopAny) return;
+        var needChat = vm.CanOperate && vm.CanStop;
+        var needGemini = vm.GeminiCanStop;
+        var targets = new List<string>();
+        if (needChat) targets.Add("ChatGPT (OpenAI)");
+        if (needGemini) targets.Add("Gemini");
+        if (!Confirm("确认停止以下正在运行的通道？\n- " + string.Join("\n- ", targets))) return;
+
+        await Run(async () =>
+        {
+            if (needGemini)
+                await client.RequestAsync("gemini.stop", new { confirmed = true });
+            if (needChat)
+                await Mutate("stop", new { confirmed = true });
+        });
+    }
+
+    private void ConnectionScope_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (ConnectionScopeSelector?.SelectedItem is not ComboBoxItem item) return;
+        var tag = item.Tag?.ToString() ?? "all";
+        if (ChatGptConnectionSection is not null)
+            ChatGptConnectionSection.Visibility = tag is "all" or "chatgpt" ? Visibility.Visible : Visibility.Collapsed;
+        if (GeminiConnectionSection is not null)
+            GeminiConnectionSection.Visibility = tag is "all" or "gemini" ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void SettingsScope_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (SettingsScopeSelector?.SelectedItem is not ComboBoxItem item) return;
+        var tag = item.Tag?.ToString() ?? "all";
+        if (ChatGptSettingsSection is not null)
+            ChatGptSettingsSection.Visibility = tag is "all" or "chatgpt" ? Visibility.Visible : Visibility.Collapsed;
+        if (GeminiSettingsSection is not null)
+            GeminiSettingsSection.Visibility = tag is "all" or "gemini" ? Visibility.Visible : Visibility.Collapsed;
+        if (SharedSettingsSection is not null)
+            SharedSettingsSection.Visibility = tag is "all" or "shared" ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ToolChannel_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (ToolChannelSelector?.SelectedItem is not ComboBoxItem item) return;
+        var tag = item.Tag?.ToString() ?? "chatgpt";
+        if (ChatGptToolsPanel is not null)
+            ChatGptToolsPanel.Visibility = tag == "chatgpt" ? Visibility.Visible : Visibility.Collapsed;
+        if (GeminiToolsPanel is not null)
+            GeminiToolsPanel.Visibility = tag == "gemini" ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async void GeminiStart_Click(object sender, RoutedEventArgs e)
@@ -98,6 +172,12 @@ public partial class MainWindow
         var dialog = new OpenFolderDialog { Title = "选择 Gemini 独立授权目录" };
         if (dialog.ShowDialog(this) == true && GeminiRootPath is not null)
             GeminiRootPath.Text = dialog.FolderName;
+    }
+
+    private async void GeminiLoadConfig_Click(object sender, RoutedEventArgs e)
+    {
+        await LoadGeminiFormsAsync();
+        vm.Message = "已读取 Gemini 当前配置。";
     }
 
     private async void GeminiSaveConfig_Click(object sender, RoutedEventArgs e)
@@ -231,25 +311,5 @@ public partial class MainWindow
         if (!vm.GeminiOAuthRunning) return;
         if (!Confirm("确认撤销全部已颁发的 Gemini OAuth Access/Refresh 授权？")) return;
         await Run(() => client.RequestAsync("gemini.oauth.revoke", new { confirmed = true }));
-    }
-
-    private async void GeminiFetchLogs_Click(object sender, RoutedEventArgs e)
-    {
-        if (!vm.GeminiAvailable || GeminiLogsBox is null) return;
-        try
-        {
-            var res = await client.RequestAsync("gemini.logs", new { tail = 40 });
-            var sb = new StringBuilder();
-            if (res.TryGetProperty("events", out var events) && events.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var ev in events.EnumerateArray())
-                    sb.AppendLine(ev.GetRawText());
-            }
-            GeminiLogsBox.Text = sb.Length > 0 ? sb.ToString() : "暂无 Gemini 审计日志记录。";
-        }
-        catch (Exception ex)
-        {
-            GeminiLogsBox.Text = "读取 Gemini 日志失败：" + ex.Message;
-        }
     }
 }

@@ -47,6 +47,15 @@ public partial class MainWindow
         {
             var result = await client.RequestAsync("logs", timeout: TimeSpan.FromSeconds(18));
             if (!closing) logCenter.Apply(result);
+            if (!closing && vm.GeminiAvailable)
+            {
+                try
+                {
+                    var gLogs = await client.RequestAsync("gemini.logs", new { tail = 40 }, TimeSpan.FromSeconds(15));
+                    if (!closing) logCenter.ApplyGemini(gLogs);
+                }
+                catch { /* Gemini logs are secondary; never block primary log view */ }
+            }
         }
         catch (Exception)
         {

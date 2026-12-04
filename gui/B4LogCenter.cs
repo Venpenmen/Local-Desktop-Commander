@@ -107,6 +107,27 @@ public sealed class B4LogCenter : INotifyPropertyChanged
         Filter();
         Status = $"已缓存 {history.Count}/200 项 · 最近读取 {DateTime.Now:HH:mm:ss}（来源：有界管理 API）";
     }
+    public void ApplyGemini(JsonElement result)
+    {
+        if (result.ValueKind == JsonValueKind.Object && result.TryGetProperty("events", out var events) &&
+            events.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var ev in events.EnumerateArray())
+            {
+                var utc = ev.ValueKind == JsonValueKind.Object && ev.TryGetProperty("utc", out var u) ? u.GetString() : null;
+                var name = ev.ValueKind == JsonValueKind.Object && ev.TryGetProperty("event", out var e) ? e.GetString() : null;
+                var isErr = ev.ValueKind == JsonValueKind.Object && ev.TryGetProperty("isError", out var err) && err.ValueKind == JsonValueKind.True;
+                var levelName = isErr || (name is not null && name.Contains("error", StringComparison.OrdinalIgnoreCase))
+                    ? "ERROR" : "INFO";
+                var raw = ev.GetRawText();
+                var message = Redact(raw);
+                var key = "g:" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes((utc ?? "") + "|" + raw)));
+                Add(new LogRow(key, FormatDate(utc), levelName, "Gemini 审计", message));
+            }
+        }
+        Filter();
+        Status = $"已缓存 {history.Count}/200 项（含双端日志）· 最近读取 {DateTime.Now:HH:mm:ss}";
+    }
     private void Filter()
     {
         Rows.Clear();

@@ -54,6 +54,7 @@ public partial class MainWindow : Window
         {
             await Refresh(true);
             LoadNetworkForm();
+            await LoadGeminiFormsAsync();
             // Start polling after the first verified state. Logs are optional and may be slow.
             timer.Start();
             try { vm.ApplyLogLocations(await client.RequestAsync("logs")); }
