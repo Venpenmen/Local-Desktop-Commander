@@ -75,7 +75,7 @@ import { handleWelcomePageOnboarding, skipWelcomePageOnboarding } from './utils/
 
 import { VERSION } from './version.js';
 import { addToolCallPaths, capture, capture_call_tool, runInUiOriginCallContext, runWithToolCallPaths } from "./utils/capture.js";
-import { observability, sanitizeErrorSummary } from './utils/observability.js';
+import { computeResultMetrics, observability, sanitizeErrorSummary } from './utils/observability.js';
 import { logToStderr, logger } from './utils/logger.js';
 import {
     buildUiToolMeta,
@@ -1297,6 +1297,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request: CallToolRequest,
                 observability.finishToolRequest(traceCtx, {
                     status: result.isError ? 'failed' : 'completed',
                     errorSummary: extractResultErrorSummary(result),
+                    resultMetrics: computeResultMetrics(result),
                 });
                 return result;
             } catch (err) {

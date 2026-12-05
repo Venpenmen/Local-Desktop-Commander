@@ -58,6 +58,8 @@ export interface ObservabilityEvent {
   detached?: boolean;
   exit_code?: number | null;
   signal?: string | null;
+  result_bytes?: number | null;
+  result_lines?: number | null;
   arg_summary?: Record<string, unknown> | null;
   error_summary?: string | null;
 }
@@ -151,6 +153,101 @@ function safeBasename(value: unknown): string | undefined {
   return (base || trimmed).slice(0, 80);
 }
 
+function isRelativeInsideRoot(rel: string): boolean {
+  if (rel === '') return true;
+  if (rel === '..' || rel.startsWith('..' + path.sep) || rel.startsWith('../')) return false;
+  if (path.isAbsolute(rel) || /^[A-Za-z]:/.test(rel)) return false;
+  return true;
+}
+
+/**
+ * Package B safe path summary:
+ * - Restricted mode only: returns relative path inside LOCAL_DC_ROOT (using '/') after canonical realpath
+ *   and reparse-point boundary checks (supporting non-existent write targets via nearest existing parent).
+ * - Full mode, outside root, prefix-spoof sibling dirs, symlinks/junctions, or any error: falls back to basename.
+ * - Never emits an absolute path.
+ */
+export function safePathSummary(value: unknown): string | undefined {
+  const fallback = safeBasename(value);
+  if (!fallback || typeof value !== 'string') return fallback;
+  if (resolveAccessMode() !== 'restricted') return fallback;
+  const allowedRoot = process.env.LOCAL_DC_ROOT?.trim();
+  if (!allowedRoot) return fallback;
+
+  try {
+    const resolvedRoot = path.resolve(allowedRoot);
+    const rootStat = fs.lstatSync(resolvedRoot);
+    if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) return fallback;
+    const realRoot = fs.realpathSync.native(resolvedRoot);
+
+    const trimmed = value.trim();
+    const resolvedTarget = path.resolve(realRoot, trimmed);
+
+    // Walk up to nearest existing ancestor to validate non-existent write targets safely
+    let cursor = resolvedTarget;
+    const remaining: string[] = [];
+    while (!fs.existsSync(cursor)) {
+      const parent = path.dirname(cursor);
+      if (parent === cursor) return fallback;
+      remaining.push(path.basename(cursor));
+      cursor = parent;
+    }
+
+    const cursorStat = fs.lstatSync(cursor);
+    if (cursorStat.isSymbolicLink()) return fallback;
+    const realCursor = fs.realpathSync.native(cursor);
+    // Reject any intermediate junction/reparse point that alters the canonical path
+    if (realCursor.toLowerCase() !== cursor.toLowerCase()) return fallback;
+    if (!isRelativeInsideRoot(path.relative(realRoot, realCursor))) return fallback;
+
+    const finalTarget = remaining.length > 0
+      ? path.resolve(realCursor, ...remaining.reverse())
+      : realCursor;
+    const rel = path.relative(realRoot, finalTarget);
+    if (!isRelativeInsideRoot(rel)) return fallback;
+
+    const normalized = rel === '' ? '.' : rel.split(path.sep).join('/');
+    if (path.isAbsolute(normalized) || /^[A-Za-z]:/.test(normalized)) return fallback;
+    return normalized.length <= 160 ? normalized : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/**
+ * Package B numeric-only result size metrics:
+ * Counts UTF-8 byte length and line count directly across text content blocks without serializing
+ * the full result object or storing any raw content. Never throws.
+ */
+export function computeResultMetrics(result: unknown): { result_bytes: number; result_lines: number } | null {
+  try {
+    if (!result || typeof result !== 'object') return null;
+    const content = (result as { content?: unknown }).content;
+    if (!Array.isArray(content) || content.length === 0) return null;
+    let bytes = 0;
+    let lines = 0;
+    let sawText = false;
+    for (const item of content) {
+      if (!item || typeof item !== 'object') continue;
+      const entry = item as { type?: unknown; text?: unknown };
+      if (entry.type !== 'text' || typeof entry.text !== 'string') continue;
+      sawText = true;
+      const text = entry.text;
+      bytes += Buffer.byteLength(text, 'utf8');
+      if (text.length > 0) {
+        let nl = 0;
+        for (let i = 0; i < text.length; i++) {
+          if (text.charCodeAt(i) === 10) nl++;
+        }
+        lines += text.charCodeAt(text.length - 1) === 10 ? nl : nl + 1;
+      }
+    }
+    return sawText ? { result_bytes: bytes, result_lines: lines } : null;
+  } catch {
+    return null;
+  }
+}
+
 function safeExecutableName(command: unknown): string | undefined {
   if (typeof command !== 'string' || !command.trim()) return undefined;
   const trimmed = command.trim();
@@ -186,7 +283,7 @@ export function summarizeToolArgs(toolName: string, args: unknown): Record<strin
     case 'list_directory':
     case 'create_directory':
     case 'write_pdf': {
-      const target = safeBasename(obj.path ?? obj.outputPath);
+      const target = safePathSummary(obj.path ?? obj.outputPath);
       if (target) summary.target = target;
       if (typeof obj.offset === 'number') summary.offset = obj.offset;
       if (typeof obj.length === 'number') summary.length = obj.length;
@@ -196,7 +293,7 @@ export function summarizeToolArgs(toolName: string, args: unknown): Record<strin
       break;
     }
     case 'edit_block': {
-      const target = safeBasename(obj.file_path);
+      const target = safePathSummary(obj.file_path);
       if (target) summary.target = target;
       if (typeof obj.expected_replacements === 'number') {
         summary.expected_replacements = obj.expected_replacements;
@@ -204,8 +301,8 @@ export function summarizeToolArgs(toolName: string, args: unknown): Record<strin
       break;
     }
     case 'move_file': {
-      const src = safeBasename(obj.source);
-      const dst = safeBasename(obj.destination);
+      const src = safePathSummary(obj.source);
+      const dst = safePathSummary(obj.destination);
       if (src) summary.source = src;
       if (dst) summary.destination = dst;
       break;
@@ -239,7 +336,7 @@ export function summarizeToolArgs(toolName: string, args: unknown): Record<strin
       if (typeof obj.filePattern === 'string') summary.has_file_pattern = obj.filePattern.length > 0;
       if (typeof obj.timeout_ms === 'number') summary.timeout_ms = obj.timeout_ms;
       if (typeof obj.maxResults === 'number') summary.max_results = obj.maxResults;
-      const rootName = safeBasename(obj.path);
+      const rootName = safePathSummary(obj.path);
       if (rootName) summary.target = rootName;
       break;
     }
@@ -641,6 +738,7 @@ class ObservabilityRecorder {
       status: 'completed' | 'failed' | 'rejected' | 'cancelled';
       errorSummary?: string | null;
       detached?: boolean;
+      resultMetrics?: { result_bytes: number; result_lines: number } | null;
     }
   ): void {
     if (!isObservabilityEnabled() || !ctx.requestId || ctx.finished) return;
@@ -679,6 +777,8 @@ class ObservabilityRecorder {
       status: finalStatus,
       duration_ms: Math.max(0, Date.now() - ctx.startedAtMs),
       detached: detached || undefined,
+      result_bytes: outcome.resultMetrics ? outcome.resultMetrics.result_bytes : undefined,
+      result_lines: outcome.resultMetrics ? outcome.resultMetrics.result_lines : undefined,
       error_summary: outcome.errorSummary ?? null,
     });
     this.scheduleSnapshot();

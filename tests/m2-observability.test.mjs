@@ -208,7 +208,7 @@ async function main() {
       const writeCompleted = events.find((e) => e.tool_name === 'write_file' && e.event_type === 'request.completed');
       assert.ok(writeReceived && writeCompleted && typeof writeCompleted.duration_ms === 'number' && writeCompleted.request_id);
       assert.equal(writeReceived.request_id, writeCompleted.request_id);
-      assert.equal(writeReceived.arg_summary?.target, 'secret-note.txt');
+      assert.equal(writeReceived.arg_summary?.target, `${testRunId}/secret-note.txt`);
       // Verify Session/Task are null when client does not provide them (no guessed clustering)
       assert.equal(writeReceived.session_id, null);
       assert.equal(writeReceived.task_id, null);
