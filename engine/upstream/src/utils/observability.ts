@@ -38,9 +38,12 @@ export interface ObservabilityEvent {
   seq: number;
   timestamp: string;
   instance_id: string;
+  engine_key: string;
   engine_pid: number;
   engine_birth_utc: string;
   provider: string;
+  access_mode: 'restricted' | 'full' | null;
+  tool_mode: 'files' | 'terminal' | null;
   client_name: string | null;
   session_id: string | null;
   request_id: string | null;
@@ -121,6 +124,24 @@ function resolveProvider(): string {
 function resolveInstanceId(): string {
   const key = process.env.LOCAL_DC_INSTANCE_KEY?.trim();
   return key || 'unknown';
+}
+
+function resolveAccessMode(): 'restricted' | 'full' | null {
+  const mode = process.env.LOCAL_DC_FILE_ACCESS?.trim().toLowerCase();
+  if (mode === 'full') return 'full';
+  if (mode === 'restricted') return 'restricted';
+  return null;
+}
+
+function resolveToolMode(): 'files' | 'terminal' | null {
+  if (process.env.LOCAL_DC_TERMINAL === '1') return 'terminal';
+  if (process.env.LOCAL_DC_TERMINAL === '0') return 'files';
+  return null;
+}
+
+function resolveProcessBirthUtc(): string {
+  const uptimeMs = Math.max(0, Math.floor(process.uptime() * 1000));
+  return new Date(Date.now() - uptimeMs).toISOString();
 }
 
 function safeBasename(value: unknown): string | undefined {
@@ -241,7 +262,9 @@ export function summarizeToolArgs(toolName: string, args: unknown): Record<strin
 
 class ObservabilityRecorder {
   private readonly enginePid = process.pid;
-  private readonly engineBirthUtc = new Date().toISOString();
+  private readonly engineBootId = randomBytes(4).toString('hex');
+  private readonly engineKey = `${process.pid}_${this.engineBootId}`;
+  private readonly engineBirthUtc = resolveProcessBirthUtc();
   private seq = 0;
   private pendingLines: string[] = [];
   private flushTimer: NodeJS.Timeout | null = null;
@@ -258,15 +281,15 @@ class ObservabilityRecorder {
   }
 
   private get eventsPath(): string {
-    return path.join(this.obsDir, `events.${this.enginePid}.jsonl`);
+    return path.join(this.obsDir, `events.${this.engineKey}.jsonl`);
   }
 
   private get archiveEventsPath(): string {
-    return path.join(this.obsDir, `events.${this.enginePid}.1.jsonl`);
+    return path.join(this.obsDir, `events.${this.engineKey}.1.jsonl`);
   }
 
   private get activePath(): string {
-    return path.join(this.obsDir, `active.${this.enginePid}.json`);
+    return path.join(this.obsDir, `active.${this.engineKey}.json`);
   }
 
   private ensureDir(): boolean {
@@ -284,18 +307,21 @@ class ObservabilityRecorder {
     return ++this.seq;
   }
 
-  private emit(partial: Omit<ObservabilityEvent, 'schema' | 'event_id' | 'seq' | 'timestamp' | 'instance_id' | 'engine_pid' | 'engine_birth_utc' | 'provider'>, immediate = false): void {
+  private emit(partial: Omit<ObservabilityEvent, 'schema' | 'event_id' | 'seq' | 'timestamp' | 'instance_id' | 'engine_key' | 'engine_pid' | 'engine_birth_utc' | 'provider' | 'access_mode' | 'tool_mode'>, immediate = false): void {
     if (!isObservabilityEnabled() || isInsideUiOriginCall()) return;
     const seq = this.nextSeq();
     const event: ObservabilityEvent = {
       schema: 1,
-      event_id: `evt_${this.enginePid}_${seq}`,
+      event_id: `evt_${this.engineKey}_${seq}`,
       seq,
       timestamp: new Date().toISOString(),
       instance_id: resolveInstanceId(),
+      engine_key: this.engineKey,
       engine_pid: this.enginePid,
       engine_birth_utc: this.engineBirthUtc,
       provider: resolveProvider(),
+      access_mode: resolveAccessMode(),
+      tool_mode: resolveToolMode(),
       ...partial,
     };
 
@@ -374,9 +400,12 @@ class ObservabilityRecorder {
       schema: 1,
       updated_utc: new Date().toISOString(),
       instance_id: resolveInstanceId(),
+      engine_key: this.engineKey,
       engine_pid: this.enginePid,
       engine_birth_utc: this.engineBirthUtc,
       provider: resolveProvider(),
+      access_mode: resolveAccessMode(),
+      tool_mode: resolveToolMode(),
       last_seq: this.seq,
       active_requests: Array.from(this.activeRequests.values()).map((r) => ({
         request_id: r.requestId,
@@ -399,7 +428,7 @@ class ObservabilityRecorder {
         detail: e.detail ?? null,
       })),
     };
-    const tmp = path.join(this.obsDir, `active.${this.enginePid}.${randomBytes(3).toString('hex')}.tmp`);
+    const tmp = path.join(this.obsDir, `active.${this.engineKey}.${randomBytes(3).toString('hex')}.tmp`);
     try {
       fs.writeFileSync(tmp, JSON.stringify(payload), 'utf8');
       fs.renameSync(tmp, this.activePath);
@@ -535,7 +564,7 @@ class ObservabilityRecorder {
     }
 
     const startedAtMs = Date.now();
-    const requestId = `req_${this.enginePid}_${this.seq + 1}_${randomBytes(2).toString('hex')}`;
+    const requestId = `req_${this.engineKey}_${this.seq + 1}_${randomBytes(2).toString('hex')}`;
     const ctx: RequestTraceContext = {
       requestId,
       rpcId: params.rpcId ?? null,

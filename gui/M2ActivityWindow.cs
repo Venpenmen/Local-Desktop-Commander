@@ -90,10 +90,9 @@ public partial class MainWindow
         activityCenter.IsAdvancedMode = !activityCenter.IsAdvancedMode;
     }
 
-    private void ActivityFilterByExecution_Click(object sender, RoutedEventArgs e)
+    private void ActivityFilterByExecutionTag_Click(object sender, RoutedEventArgs e)
     {
-        var execId = activityCenter.SelectedRow?.ExecutionId;
-        if (!string.IsNullOrWhiteSpace(execId))
+        if (sender is FrameworkElement fe && fe.Tag is string execId && !string.IsNullOrWhiteSpace(execId))
             activityCenter.FilterByExecution(execId);
     }
 

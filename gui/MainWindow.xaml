@@ -931,7 +931,7 @@
                                                     <TextBlock Text="{Binding CardMeta}" Style="{StaticResource Hint}" Margin="0,2,0,0"/>
                                                     <TextBlock Text="{Binding CardTechHint}" FontFamily="Consolas" FontSize="11"
                                                                Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0"
-                                                               Visibility="{Binding DataContext.IsAdvancedMode, RelativeSource={RelativeSource AncestorType=DockPanel}, Converter={StaticResource BoolVisibility}}"/>
+                                                               Visibility="{Binding DataContext.IsAdvancedMode, RelativeSource={RelativeSource AncestorType=ListBox}, Converter={StaticResource BoolVisibility}}"/>
                                                     <TextBlock Text="{Binding ErrorSummary}" Foreground="{DynamicResource Danger}"
                                                                FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"
                                                                Visibility="{Binding HasError, Converter={StaticResource BoolVisibility}}"/>
@@ -975,14 +975,28 @@
                                             <TextBlock Text="{Binding SelectedRow.RequestId, StringFormat=Request ID：{0}}" Style="{StaticResource Hint}" Margin="0,0,0,2"/>
                                             <TextBlock Text="{Binding SelectedRow.RpcIdDisplay, StringFormat=RPC ID：{0}}" Style="{StaticResource Hint}" Margin="0,0,0,2"/>
                                             <TextBlock Text="{Binding SelectedRow.EnginePid, StringFormat=Engine PID：{0}}" Style="{StaticResource Hint}" Margin="0,0,0,2"/>
+                                            <TextBlock Text="{Binding SelectedRow.AccessModeDisplay, StringFormat=权限上下文：{0}}" Style="{StaticResource Hint}" Margin="0,0,0,2"/>
+                                            <TextBlock Text="{Binding SelectedRow.ToolModeDisplay, StringFormat=工具模式：{0}}" Style="{StaticResource Hint}" Margin="0,0,0,2"/>
                                             <TextBlock Text="{Binding SelectedRow.ClientNameDisplay, StringFormat=Client：{0}}" Style="{StaticResource Hint}" Margin="0,0,0,2"/>
                                             <TextBlock Text="{Binding SelectedRow.InstanceIdDisplay, StringFormat=Instance ID：{0}}" Style="{StaticResource Hint}" Margin="0,0,0,2"/>
                                             <TextBlock Text="{Binding SelectedRow.SessionIdDisplay, StringFormat=Session ID：{0}}" Style="{StaticResource Hint}" Margin="0,0,0,2"/>
-                                            <TextBlock Text="{Binding SelectedRow.TaskIdDisplay, StringFormat=Task ID：{0}}" Style="{StaticResource Hint}" Margin="0,0,0,2"/>
-                                            <TextBlock Text="{Binding SelectedRow.LinkedExecutionsText, StringFormat=关联 Execution：{0}}" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,0,0,6"/>
-                                            <Button Content="按此 Execution ID 筛选关联调用" Click="ActivityFilterByExecution_Click"
-                                                    HorizontalAlignment="Left" Margin="0,0,0,4"
-                                                    Visibility="{Binding SelectedRow.HasExecutionId, Converter={StaticResource BoolVisibility}}"/>
+                                            <TextBlock Text="{Binding SelectedRow.TaskIdDisplay, StringFormat=Task ID：{0}}" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                            <TextBlock Text="关联 Execution（点击任意项联动筛选）" Style="{StaticResource Hint}" Margin="0,2,0,4"
+                                                       Visibility="{Binding SelectedRow.HasLinkedExecutions, Converter={StaticResource BoolVisibility}}"/>
+                                            <ItemsControl ItemsSource="{Binding SelectedRow.LinkedExecutionList}"
+                                                          Visibility="{Binding SelectedRow.HasLinkedExecutions, Converter={StaticResource BoolVisibility}}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <WrapPanel/>
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Button Content="{Binding}" Tag="{Binding}" Click="ActivityFilterByExecutionTag_Click"
+                                                                Margin="0,0,6,4" Padding="8,3" FontFamily="Consolas" FontSize="11"/>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
                                         </StackPanel>
 
                                         <TextBlock Text="脱敏参数摘要" Style="{StaticResource SectionTitle}" Margin="0,4,0,4"/>

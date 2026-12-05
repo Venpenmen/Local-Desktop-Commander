@@ -878,15 +878,15 @@ function Get-LdcTraceQuery {
             $activeFiles.Add($activeLegacyPath)
         }
 
-        # Collect per-PID event files (archive before active) + legacy fallback
+        # Collect per-engine event files (events.<pid>[_<boot>].jsonl, archive before active) + legacy fallback
         $pidGroups = @{}
         foreach ($ef in (Get-ChildItem -LiteralPath $dir -Filter 'events.*.jsonl' -File -ErrorAction SilentlyContinue)) {
             Assert-LdcPlainPath $ef.FullName
-            if ($ef.Name -match '^events\.(\d+)\.1\.jsonl$') {
+            if ($ef.Name -match '^events\.(\d+(?:_[a-f0-9]+)?)\.1\.jsonl$') {
                 $k = $Matches[1]
                 if (!$pidGroups.ContainsKey($k)) { $pidGroups[$k] = @{ archive = $null; current = $null } }
                 $pidGroups[$k].archive = $ef.FullName
-            } elseif ($ef.Name -match '^events\.(\d+)\.jsonl$') {
+            } elseif ($ef.Name -match '^events\.(\d+(?:_[a-f0-9]+)?)\.jsonl$') {
                 $k = $Matches[1]
                 if (!$pidGroups.ContainsKey($k)) { $pidGroups[$k] = @{ archive = $null; current = $null } }
                 $pidGroups[$k].current = $ef.FullName
@@ -920,6 +920,8 @@ function Get-LdcTraceQuery {
             }
             $alive = ($engineState -eq 'alive')
             if ($alive) { $anyEngineAlive = $true }
+            $engineKey = if ($snap.engine_key -is [string] -and $snap.engine_key) { $snap.engine_key } elseif ($snap.engine_pid) { [string]$snap.engine_pid } else { '0' }
+            $snap | Add-Member -NotePropertyName engineKey -NotePropertyValue $engineKey -Force
             $snap | Add-Member -NotePropertyName engineState -NotePropertyValue $engineState -Force
             $snap | Add-Member -NotePropertyName engineAlive -NotePropertyValue $alive -Force
             foreach ($req in @($snap.active_requests)) {
@@ -968,15 +970,17 @@ function Get-LdcTraceQuery {
             try {
                 $ev = $line | ConvertFrom-Json -ErrorAction Stop
                 if ($ev.event_id -is [string] -and $ev.event_id -and !$seenIds.Add($ev.event_id)) { continue }
+                $engineCursorKey = if ($ev.engine_key -is [string] -and $ev.engine_key) { $ev.engine_key } elseif ($null -ne $ev.engine_pid) { [string]$ev.engine_pid } else { '0' }
                 $pidKey = if ($null -ne $ev.engine_pid) { [string]$ev.engine_pid } else { '0' }
                 if ($ev.seq -is [int] -or $ev.seq -is [long]) {
                     $evSeq = [int]$ev.seq
                     if ($evSeq -gt $lastSeq) { $lastSeq = $evSeq }
-                    if (!$lastSeqByEngine.Contains($pidKey) -or $evSeq -gt [int]$lastSeqByEngine[$pidKey]) {
-                        $lastSeqByEngine[$pidKey] = $evSeq
+                    if (!$lastSeqByEngine.Contains($engineCursorKey) -or $evSeq -gt [int]$lastSeqByEngine[$engineCursorKey]) {
+                        $lastSeqByEngine[$engineCursorKey] = $evSeq
                     }
                     if ($usePerEngineCursor) {
-                        if ($sinceSeqMap.ContainsKey($pidKey) -and $evSeq -le $sinceSeqMap[$pidKey]) { continue }
+                        if ($sinceSeqMap.ContainsKey($engineCursorKey) -and $evSeq -le $sinceSeqMap[$engineCursorKey]) { continue }
+                        if ($engineCursorKey -ne $pidKey -and $sinceSeqMap.ContainsKey($pidKey) -and $evSeq -le $sinceSeqMap[$pidKey]) { continue }
                     } elseif ($sinceSeq -gt 0 -and $evSeq -le $sinceSeq) {
                         continue
                     }

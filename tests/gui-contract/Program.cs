@@ -186,9 +186,44 @@ if (m2Only)
             "M2 Package A execution filter matches all rows linked via LinkedExecutionIds");
         pkgACenter.ClearExecutionFilter();
         Require(pkgACenter.Rows.Count == 3, "M2 Package A clears execution filter cleanly");
+
+        // 8. Commit 3: PID reuse isolation by engine_key, access_mode/tool_mode context, and multi-execution selection (A-F02)
+        var c3Center = new M2ActivityCenter();
+        using (var c3Doc = JsonDocument.Parse(
+            """
+            {
+              "schema": 1,
+              "engineAlive": true,
+              "engines": [
+                {"engine_key": "7777_old00001", "engine_pid": 7777, "engineState": "dead", "engineAlive": false, "provider": "openai", "access_mode": "restricted", "tool_mode": "files"},
+                {"engine_key": "7777_new00002", "engine_pid": 7777, "engineState": "alive", "engineAlive": true, "provider": "openai", "access_mode": "full", "tool_mode": "terminal"}
+              ],
+              "events": [
+                {"schema":1,"event_id":"evt_7777_old00001_1","seq":1,"timestamp":"2026-12-05T01:00:00Z","engine_key":"7777_old00001","engine_pid":7777,"provider":"openai","access_mode":"restricted","tool_mode":"files","request_id":"req_old","tool_name":"read_file","event_type":"request.received","status":"running"},
+                {"schema":1,"event_id":"evt_7777_new00002_1","seq":1,"timestamp":"2026-12-05T01:01:00Z","engine_key":"7777_new00002","engine_pid":7777,"provider":"openai","access_mode":"full","tool_mode":"terminal","request_id":"req_new","execution_id":"proc:7777:10:1","execution_kind":"terminal","tool_name":"start_process","event_type":"request.received","status":"running"},
+                {"schema":1,"event_id":"evt_7777_new00002_2","seq":2,"timestamp":"2026-12-05T01:01:01Z","engine_key":"7777_new00002","engine_pid":7777,"provider":"openai","access_mode":"full","tool_mode":"terminal","request_id":"req_new","execution_id":"proc:7777:20:2","execution_kind":"terminal","tool_name":"start_process","event_type":"execution.started","status":"running"}
+              ]
+            }
+            """))
+        {
+            c3Center.ApplyApiResponse(c3Doc.RootElement);
+        }
+        var oldRow = c3Center.Rows.Single(r => r.RequestId == "req_old");
+        var newRow = c3Center.Rows.Single(r => r.RequestId == "req_new");
+        Require(oldRow.EffectiveStatus == "interrupted" && newRow.EffectiveStatus == "running",
+            "M2 Commit 3 isolates same-PID dead vs alive engine generations via engine_key");
+        Require(oldRow.AccessModeDisplay.Contains("Restricted") && newRow.AccessModeDisplay.Contains("Full") && newRow.ToolModeDisplay.Contains("21"),
+            "M2 Commit 3 surfaces Restricted/Full access context and tool mode");
+        Require(newRow.LinkedExecutionList.Count == 2 &&
+            newRow.LinkedExecutionList.Contains("proc:7777:10:1") &&
+            newRow.LinkedExecutionList.Contains("proc:7777:20:2"),
+            "M2 Commit 3 exposes full LinkedExecutionList for multi-execution selection (A-F02)");
+        c3Center.FilterByExecution("proc:7777:10:1");
+        Require(c3Center.Rows.Count == 1 && c3Center.Rows[0].RequestId == "req_new",
+            "M2 Commit 3 filters by non-latest LinkedExecutionId");
     }
     finally { Directory.Delete(m2ObsTemp, true); }
-    Console.WriteLine("M2 OBSERVABILITY GUI CONTRACT TESTS PASSED (23/23)");
+    Console.WriteLine("M2 OBSERVABILITY GUI CONTRACT TESTS PASSED (27/27)");
     return;
 }
 try {

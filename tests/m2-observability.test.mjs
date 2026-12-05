@@ -32,14 +32,14 @@ async function readEvents(stateDir) {
   }
   const pidGroups = new Map();
   for (const name of names) {
-    let m = /^events\.(\d+)\.1\.jsonl$/.exec(name);
+    let m = /^events\.(\d+(?:_[a-f0-9]+)?)\.1\.jsonl$/.exec(name);
     if (m) {
       const g = pidGroups.get(m[1]) ?? { archive: null, current: null };
       g.archive = name;
       pidGroups.set(m[1], g);
       continue;
     }
-    m = /^events\.(\d+)\.jsonl$/.exec(name);
+    m = /^events\.(\d+(?:_[a-f0-9]+)?)\.jsonl$/.exec(name);
     if (m) {
       const g = pidGroups.get(m[1]) ?? { archive: null, current: null };
       g.current = name;
@@ -47,7 +47,7 @@ async function readEvents(stateDir) {
     }
   }
   const orderedFiles = [];
-  for (const [, g] of [...pidGroups.entries()].sort((a, b) => Number(a[0]) - Number(b[0]))) {
+  for (const [, g] of [...pidGroups.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
     if (g.archive) orderedFiles.push(g.archive);
     if (g.current) orderedFiles.push(g.current);
   }
@@ -73,8 +73,8 @@ async function readEvents(stateDir) {
   return all;
 }
 
-async function readActiveForPid(stateDir, pid) {
-  const file = path.join(stateDir, 'observability', `active.${pid}.json`);
+async function readActiveForEngineKey(stateDir, engineKey) {
+  const file = path.join(stateDir, 'observability', `active.${engineKey}.json`);
   try {
     return JSON.parse(await fs.readFile(file, 'utf8'));
   } catch (err) {
@@ -87,7 +87,7 @@ async function listActiveFiles(stateDir) {
   const dir = path.join(stateDir, 'observability');
   try {
     const names = await fs.readdir(dir);
-    return names.filter((n) => /^active\.\d+\.json$/.test(n));
+    return names.filter((n) => /^active\.\d+(?:_[a-f0-9]+)?\.json$/.test(n));
   } catch {
     return [];
   }
@@ -153,10 +153,11 @@ async function main() {
 
       const secretFile = path.join(sandboxDir, 'secret-note.txt');
       const secretToken = 'sk-supersecret1234567890abcdef';
-      await client.callTool({
+      const writeRes = await client.callTool({
         name: 'write_file',
         arguments: { path: secretFile, content: `TOP_SECRET_BODY ${secretToken}`, mode: 'rewrite' },
       });
+      assert.ok(!writeRes.isError, `write_file failed: ${JSON.stringify(writeRes)}`);
       await client.callTool({
         name: 'read_file',
         arguments: { path: secretFile },
@@ -215,14 +216,19 @@ async function main() {
       assert.equal(events.filter((e) => e.tool_name === 'get_file_info').length, 0, 'origin:ui call must not be recorded');
 
       const pid = writeCompleted.engine_pid;
-      const rawJsonl = await fs.readFile(path.join(stateDir, 'observability', `events.${pid}.jsonl`), 'utf8');
-      assert.ok(!rawJsonl.includes('TOP_SECRET_BODY'), 'File content leaked into events.<pid>.jsonl');
-      assert.ok(!rawJsonl.includes(secretToken), 'Secret token leaked into events.<pid>.jsonl');
-      assert.ok(!rawJsonl.includes(bearerToken), 'Authorization Bearer token leaked into events.<pid>.jsonl');
-      assert.ok(!rawJsonl.includes(basicToken), 'Authorization Basic token leaked into events.<pid>.jsonl');
+      const engineKey = writeCompleted.engine_key;
+      assert.ok(typeof engineKey === 'string' && engineKey.startsWith(`${pid}_`), 'engine_key must include pid + boot id');
+      assert.ok(writeCompleted.event_id.startsWith(`evt_${engineKey}_`), 'event_id must be scoped by engine_key');
+      assert.equal(writeCompleted.access_mode, 'restricted', 'restricted access_mode must be recorded');
+      assert.equal(writeCompleted.tool_mode, 'files', 'files tool_mode must be recorded');
+      const rawJsonl = await fs.readFile(path.join(stateDir, 'observability', `events.${engineKey}.jsonl`), 'utf8');
+      assert.ok(!rawJsonl.includes('TOP_SECRET_BODY'), 'File content leaked into events.<engine_key>.jsonl');
+      assert.ok(!rawJsonl.includes(secretToken), 'Secret token leaked into events.<engine_key>.jsonl');
+      assert.ok(!rawJsonl.includes(bearerToken), 'Authorization Bearer token leaked into events.<engine_key>.jsonl');
+      assert.ok(!rawJsonl.includes(basicToken), 'Authorization Basic token leaked into events.<engine_key>.jsonl');
 
-      // Verify strictly monotonic seq within same engine_pid
-      const pidEvents = events.filter((e) => e.engine_pid === pid);
+      // Verify strictly monotonic seq within same engine_key
+      const pidEvents = events.filter((e) => e.engine_key === engineKey);
       for (let i = 1; i < pidEvents.length; i++) {
         assert.ok(pidEvents[i].seq > pidEvents[i - 1].seq, 'seq must be strictly monotonic');
       }
@@ -385,23 +391,23 @@ async function main() {
       assert.ok(geminiCompleted.every((e) => e.instance_id === 'inst-gemini'));
       assert.notEqual(openaiCompleted[0].engine_pid, geminiCompleted[0].engine_pid);
 
-      // Verify per-PID active.<pid>.json and events.<pid>.jsonl coexist without overwriting each other
+      // Verify per-engine_key active.<engine_key>.json and events.<engine_key>.jsonl coexist without overwriting each other
       await sleep(150);
-      const openaiPid = openaiCompleted[0].engine_pid;
-      const geminiPid = geminiCompleted[0].engine_pid;
-      const activeOpenai = await readActiveForPid(stateDir, openaiPid);
-      const activeGemini = await readActiveForPid(stateDir, geminiPid);
-      assert.ok(activeOpenai && activeOpenai.provider === 'openai', 'OpenAI per-PID active snapshot must exist');
-      assert.ok(activeGemini && activeGemini.provider === 'gemini', 'Gemini per-PID active snapshot must exist');
+      const openaiKey = openaiCompleted[0].engine_key;
+      const geminiKey = geminiCompleted[0].engine_key;
+      const activeOpenai = await readActiveForEngineKey(stateDir, openaiKey);
+      const activeGemini = await readActiveForEngineKey(stateDir, geminiKey);
+      assert.ok(activeOpenai && activeOpenai.provider === 'openai' && activeOpenai.engine_key === openaiKey, 'OpenAI per-engine active snapshot must exist');
+      assert.ok(activeGemini && activeGemini.provider === 'gemini' && activeGemini.engine_key === geminiKey, 'Gemini per-engine active snapshot must exist');
       const obsFiles = await fs.readdir(path.join(stateDir, 'observability'));
-      assert.ok(obsFiles.includes(`events.${openaiPid}.jsonl`), 'OpenAI per-PID events file must exist');
-      assert.ok(obsFiles.includes(`events.${geminiPid}.jsonl`), 'Gemini per-PID events file must exist');
+      assert.ok(obsFiles.includes(`events.${openaiKey}.jsonl`), 'OpenAI per-engine events file must exist');
+      assert.ok(obsFiles.includes(`events.${geminiKey}.jsonl`), 'Gemini per-engine events file must exist');
 
       await Promise.all([openaiClient.client.close(), geminiClient.client.close()]);
-      record('Dual-provider (ChatGPT + Gemini) parallel event & active snapshot isolation', true, 'openai=2, gemini=2, 2 active.<pid>.json, 2 events.<pid>.jsonl');
+      record('Dual-provider (ChatGPT + Gemini) parallel event & active snapshot isolation', true, 'openai=2, gemini=2, 2 active.<key>.json, 2 events.<key>.jsonl');
     }
 
-    // 5. Concurrent dual-engine event rotation (events.<pid>.jsonl -> events.<pid>.1.jsonl without cross-process race)
+    // 5. Concurrent dual-engine event rotation (events.<key>.jsonl -> events.<key>.1.jsonl without cross-process race)
     {
       await fs.rm(path.join(stateDir, 'observability'), { recursive: true, force: true });
       const [c1, c2] = await Promise.all([
@@ -436,14 +442,14 @@ async function main() {
       await sleep(150);
       const obsDir = path.join(stateDir, 'observability');
       const files = await fs.readdir(obsDir);
-      const archives = files.filter((f) => /^events\.\d+\.1\.jsonl$/.test(f));
-      const actives = files.filter((f) => /^events\.\d+\.jsonl$/.test(f));
+      const archives = files.filter((f) => /^events\.\d+(?:_[a-f0-9]+)?\.1\.jsonl$/.test(f));
+      const actives = files.filter((f) => /^events\.\d+(?:_[a-f0-9]+)?\.jsonl$/.test(f));
       assert.equal(archives.length, 2, `Both engines must create independent rotated archives: ${files.join(',')}`);
       assert.equal(actives.length, 2, `Both engines must keep independent active event files: ${files.join(',')}`);
       const allRotEvents = await readEvents(stateDir);
       assert.ok(allRotEvents.filter((e) => e.provider === 'openai' && e.event_type === 'request.completed').length >= 1);
       assert.ok(allRotEvents.filter((e) => e.provider === 'gemini' && e.event_type === 'request.completed').length >= 1);
-      record('Dual-engine concurrent rotation isolates events.<pid>.1.jsonl without races', true, `archives=${archives.join(',')}`);
+      record('Dual-engine concurrent rotation isolates events.<engine_key>.1.jsonl without races', true, `archives=${archives.join(',')}`);
     }
 
     console.log(`\nALL M2 OBSERVABILITY TESTS PASSED (${results.length}/${results.length})`);

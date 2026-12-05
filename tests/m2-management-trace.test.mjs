@@ -56,12 +56,15 @@ async function main() {
   const extraObsDir = path.join(workspace, 'engine', 'test-runtime', `m2-extra-obs-${Date.now()}`);
   await fs.mkdir(extraObsDir, { recursive: true });
   const currentBirthUtc = getCurrentProcessBirthUtc();
+  const currentKeyA = `${process.pid}_aaaa1111`;
+  const reusedKeyB = `${process.pid}_bbbb2222`;
   const createdFiles = [
-    path.join(obsDir, `active.${process.pid}.json`),
-    path.join(obsDir, 'active.999999.json'),
-    path.join(obsDir, `events.${process.pid}.1.jsonl`),
-    path.join(obsDir, `events.${process.pid}.jsonl`),
-    path.join(obsDir, 'events.999999.jsonl'),
+    path.join(obsDir, `active.${currentKeyA}.json`),
+    path.join(obsDir, 'active.999999_dead0001.json'),
+    path.join(obsDir, `events.${currentKeyA}.1.jsonl`),
+    path.join(obsDir, `events.${currentKeyA}.jsonl`),
+    path.join(obsDir, `events.${reusedKeyB}.jsonl`),
+    path.join(obsDir, 'events.999999_dead0001.jsonl'),
   ];
   try {
     // 1) Alive engine snapshot (real current PID + verified birth_utc)
@@ -71,9 +74,12 @@ async function main() {
         schema: 1,
         updated_utc: new Date().toISOString(),
         instance_id: 'gui',
+        engine_key: currentKeyA,
         engine_pid: process.pid,
         engine_birth_utc: currentBirthUtc,
         provider: 'openai',
+        access_mode: 'restricted',
+        tool_mode: 'files',
         last_seq: 100,
         active_requests: [{ request_id: 'req_alive_1', tool_name: 'read_file', status: 'running' }],
         active_executions: [],
@@ -122,31 +128,44 @@ async function main() {
       'utf8'
     );
 
-    // Per-PID rotated archive + current file for alive PID (seq 99, 100) and dead PID (seq 2)
+    // Per-engine_key rotated archive + current file for alive boot A (seq 99, 100), reused-PID boot B (seq 1), and dead engine (seq 2)
     await fs.writeFile(
       createdFiles[2],
       JSON.stringify({
-        schema: 1, event_id: 'e1', seq: 99, timestamp: '2026-12-03T11:55:01Z',
-        instance_id: 'gui', engine_pid: process.pid, engine_birth_utc: currentBirthUtc,
-        provider: 'openai', tool_name: 'read_file', event_type: 'request.completed', status: 'completed', duration_ms: 12,
+        schema: 1, event_id: `evt_${currentKeyA}_99`, seq: 99, timestamp: '2026-12-03T11:55:01Z',
+        instance_id: 'gui', engine_key: currentKeyA, engine_pid: process.pid, engine_birth_utc: currentBirthUtc,
+        provider: 'openai', access_mode: 'restricted', tool_mode: 'files',
+        tool_name: 'read_file', event_type: 'request.completed', status: 'completed', duration_ms: 12,
       }) + '\n',
       'utf8'
     );
     await fs.writeFile(
       createdFiles[3],
       JSON.stringify({
-        schema: 1, event_id: 'e1b', seq: 100, timestamp: '2026-12-03T11:55:01.500Z',
-        instance_id: 'gui', engine_pid: process.pid, engine_birth_utc: currentBirthUtc,
-        provider: 'openai', tool_name: 'get_file_info', event_type: 'request.completed', status: 'completed', duration_ms: 4,
+        schema: 1, event_id: `evt_${currentKeyA}_100`, seq: 100, timestamp: '2026-12-03T11:55:01.500Z',
+        instance_id: 'gui', engine_key: currentKeyA, engine_pid: process.pid, engine_birth_utc: currentBirthUtc,
+        provider: 'openai', access_mode: 'restricted', tool_mode: 'files',
+        tool_name: 'get_file_info', event_type: 'request.completed', status: 'completed', duration_ms: 4,
       }) + '\n',
       'utf8'
     );
     await fs.writeFile(
       createdFiles[4],
       JSON.stringify({
-        schema: 1, event_id: 'e2', seq: 2, timestamp: '2026-12-03T11:55:02Z',
-        instance_id: 'gui', engine_pid: 999999, engine_birth_utc: '2026-12-03T11:50:00Z',
-        provider: 'gemini', tool_name: 'edit_block', event_type: 'request.failed', status: 'failed', duration_ms: 25,
+        schema: 1, event_id: `evt_${reusedKeyB}_1`, seq: 1, timestamp: '2026-12-03T11:55:01.800Z',
+        instance_id: 'gui', engine_key: reusedKeyB, engine_pid: process.pid, engine_birth_utc: currentBirthUtc,
+        provider: 'openai', access_mode: 'full', tool_mode: 'terminal',
+        tool_name: 'read_file', event_type: 'request.completed', status: 'completed', duration_ms: 6,
+      }) + '\n',
+      'utf8'
+    );
+    await fs.writeFile(
+      createdFiles[5],
+      JSON.stringify({
+        schema: 1, event_id: 'evt_999999_dead0001_2', seq: 2, timestamp: '2026-12-03T11:55:02Z',
+        instance_id: 'gui', engine_key: '999999_dead0001', engine_pid: 999999, engine_birth_utc: '2026-12-03T11:50:00Z',
+        provider: 'gemini', access_mode: 'restricted', tool_mode: 'files',
+        tool_name: 'edit_block', event_type: 'request.failed', status: 'failed', duration_ms: 25,
         error_summary: 'Authorization: Bearer TopSecretJwtPayload999999 and token=sk-leaktest1234567890',
       }) + '\n',
       'utf8'
@@ -176,26 +195,35 @@ async function main() {
     assert.equal(aliveReq?.status, 'running');
     assert.equal(deadReq?.status, 'interrupted');
     assert.equal(unkReq?.status, 'unknown');
-    assert.equal(qRes.reply.result.totalReturned, 4, 'must merge per-PID archive/current + extraDir events');
-    assert.deepEqual(qRes.reply.result.events.map((e) => e.event_id), ['e1', 'e1b', 'e2', 'e_ext_1'], 'events ordered by timestamp');
-    assert.equal(qRes.reply.result.lastSeqByEngine[String(process.pid)], 100);
-    assert.equal(qRes.reply.result.lastSeqByEngine['999999'], 2);
+    assert.equal(qRes.reply.result.totalReturned, 5, 'must merge per-engine_key archive/current + reused PID boot + extraDir events');
+    assert.deepEqual(
+      qRes.reply.result.events.map((e) => e.event_id),
+      [`evt_${currentKeyA}_99`, `evt_${currentKeyA}_100`, `evt_${reusedKeyB}_1`, 'evt_999999_dead0001_2', 'e_ext_1'],
+      'events ordered by UTC timestamp'
+    );
+    assert.equal(qRes.reply.result.lastSeqByEngine[currentKeyA], 100);
+    assert.equal(qRes.reply.result.lastSeqByEngine[reusedKeyB], 1);
+    assert.equal(qRes.reply.result.lastSeqByEngine['999999_dead0001'], 2);
     assert.equal(qRes.reply.result.lastSeqByEngine['888888'], 1);
-    const e2 = qRes.reply.result.events.find((e) => e.event_id === 'e2');
+    const e2 = qRes.reply.result.events.find((e) => e.event_id === 'evt_999999_dead0001_2');
     assert.ok(!e2.error_summary.includes('TopSecretJwtPayload999999'), 'API must redact Authorization Bearer token');
     assert.ok(!e2.error_summary.includes('sk-leaktest'), 'API must redact sk- token');
-    console.log('PASS  three-state liveness, per-PID events, extraDirs aggregation & Bearer redaction');
+    console.log('PASS  three-state liveness, per-engine_key events, extraDirs aggregation & Bearer redaction');
 
-    // 3. Per-engine cursor (sinceSeqByEngine): ChatGPT at seq=100 must NOT filter out Gemini seq=2 or 1
+    // 3. Per-engine_key cursor (sinceSeqByEngine): high seq on boot A must NOT filter out same-PID reused boot B or Gemini
     const cRes = await callManagementApi(
       'trace.query',
-      { sinceSeqByEngine: { [String(process.pid)]: 100 }, extraDirs: [extraObsDir] },
+      { sinceSeqByEngine: { [currentKeyA]: 100 }, extraDirs: [extraObsDir] },
       instanceKey
     );
     assert.equal(cRes.code, 0);
     assert.equal(cRes.reply.ok, true);
-    assert.deepEqual(cRes.reply.result.events.map((e) => e.event_id), ['e2', 'e_ext_1'], 'high seq on engine A must not filter low seq on engine B');
-    console.log('PASS  sinceSeqByEngine isolates cursors across engines without dropping low-seq events');
+    assert.deepEqual(
+      cRes.reply.result.events.map((e) => e.event_id),
+      [`evt_${reusedKeyB}_1`, 'evt_999999_dead0001_2', 'e_ext_1'],
+      'high seq on engine_key A must not filter low seq on reused-PID engine_key B or engine C'
+    );
+    console.log('PASS  sinceSeqByEngine isolates cursors across engine_key (including PID reuse)');
 
     // 4. Legacy filtering (provider + status) & invalid argument rejection
     const fRes = await callManagementApi('trace.query', { provider: 'gemini', status: 'failed' }, instanceKey);

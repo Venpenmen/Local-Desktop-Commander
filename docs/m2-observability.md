@@ -12,8 +12,8 @@ M2 为 Local Desktop Commander 建立统一、只读、非阻塞的运行时调�
 ## 2. 事件存储与保留
 
 - 目录：`${LOCAL_DC_STATE_DIR}/observability/`（运行态为 `engine/runtime/observability/`，测试态为 `engine/test-runtime/observability/`）。
-- `events.<engine_pid>.jsonl`：按引擎 PID 隔离的 Append-only UTF-8 JSONL，单文件上限 2 MiB，超限自动滚动为 `events.<engine_pid>.1.jsonl`（每引擎总占用 ≤ 4 MiB），彻底避免多进程共享同一事件文件时的写入与滚动竞争。读取端（管理 API 与 GUI 增量读取）同时兼容遗留 `events.jsonl` / `events.1.jsonl`，并在冷启动和滚动切换时按引擎独立衔接归档与当前文件。
-- `active.<engine_pid>.json`：按引擎 PID 隔离的原子快照文件，记录对应引擎的 `engine_pid`、`engine_birth_utc`、`provider`、`instance_id` 及当前活跃请求/执行体。多引擎并行共用目录时互不覆盖，读取端按 `(engine_pid, engine_birth_utc)` 校验三态存活状态（`alive` / `dead` / `unknown`；缺少出生时间时判为 `unknown`，不误判为确认存活）。
+- `events.<engine_key>.jsonl`：按引擎启动代次 `engine_key`（`<engine_pid>_<8位随机boot_id>`）隔离的 Append-only UTF-8 JSONL，单文件上限 2 MiB，超限自动滚动为 `events.<engine_key>.1.jsonl`（每代次总占用 ≤ 4 MiB），彻底消除多进程共享写入、滚动竞争及 Windows PID 重用导致的文件/`event_id`/游标冲突。读取端同时兼容旧 `events.<pid>.jsonl` 与 `events.jsonl`。
+- `active.<engine_key>.json`：按 `engine_key` 隔离的原子快照文件，记录 `engine_key`、`engine_pid`、`engine_birth_utc`（基于 OS 进程运行时间反推的真实进程创建时间）、`provider`、`access_mode`（`restricted` / `full`）、`tool_mode`（`files` / `terminal`）、`instance_id` 及当前活跃请求/执行体；读取端按 `(engine_pid, engine_birth_utc)` 校验三态存活状态（`alive` / `dead` / `unknown`）。
 - **UI 来源隔离**：携带 `origin: 'ui'` 的控件自刷新调用及 `track_ui_event` 不会进入 Agent 调用观测记录。
 
 ## 3. 事件模型（Schema v1）
