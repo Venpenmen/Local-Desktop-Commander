@@ -845,6 +845,14 @@ function Get-LdcTraceQuery {
     $obsDirs = New-Object System.Collections.Generic.List[string]
     $seenDirs = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
     if ($seenDirs.Add($obsDir)) { $obsDirs.Add($obsDir) }
+    if ($script:GeminiRuntimeDir -and $script:GeminiInstanceId -and $script:GeminiHostScript -and
+        (Test-Path -LiteralPath $script:GeminiHostScript -PathType Leaf)) {
+        $geminiObsDir = Join-Path $script:GeminiRuntimeDir "$($script:GeminiInstanceId)\install\engine\test-runtime\observability"
+        if (Test-Path -LiteralPath $geminiObsDir -PathType Container) {
+            Assert-LdcPlainPath $geminiObsDir
+            if ($seenDirs.Add($geminiObsDir)) { $obsDirs.Add($geminiObsDir) }
+        }
+    }
 
     $sourcesFile = Join-Path $obsDir 'sources.json'
     Assert-LdcPlainPath $sourcesFile

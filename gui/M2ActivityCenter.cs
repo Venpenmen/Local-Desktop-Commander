@@ -462,37 +462,53 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
     }
 
     public bool TryReadDirectIncremental(string observabilityDir)
+        => TryReadDirectIncremental(new[] { observabilityDir });
+
+    public bool TryReadDirectIncremental(IEnumerable<string> observabilityDirs)
     {
-        if (string.IsNullOrWhiteSpace(observabilityDir) || !Directory.Exists(observabilityDir))
-            return false;
-        if (IsReparsePoint(observabilityDir))
+        var validDirs = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (observabilityDirs is not null)
+        {
+            foreach (var d in observabilityDirs)
+            {
+                if (string.IsNullOrWhiteSpace(d) || !Directory.Exists(d) || IsReparsePoint(d))
+                    continue;
+                if (seen.Add(d)) validDirs.Add(d);
+            }
+        }
+        if (validDirs.Count == 0)
             return false;
 
-        if (!string.Equals(trackedObsDir, observabilityDir, StringComparison.OrdinalIgnoreCase))
+        var dirKey = string.Join("|", validDirs.OrderBy(d => d, StringComparer.OrdinalIgnoreCase));
+        if (!string.Equals(trackedObsDir, dirKey, StringComparison.OrdinalIgnoreCase))
         {
-            trackedObsDir = observabilityDir;
+            trackedObsDir = dirKey;
             fileOffsets.Clear();
         }
 
-        // Discover per-PID event files (events.<pid>.jsonl + archive events.<pid>.1.jsonl) plus legacy events.jsonl
+        // Discover per-PID/key event files (events.<key>.jsonl + archive events.<key>.1.jsonl) plus legacy events.jsonl across all verified dirs
         var pairs = new List<(string Current, string Archive)>();
-        try
+        foreach (var observabilityDir in validDirs)
         {
-            foreach (var file in Directory.GetFiles(observabilityDir, "events.*.jsonl"))
+            try
             {
-                var name = Path.GetFileName(file);
-                var m = PerPidEventsRegex.Match(name);
-                if (!m.Success) continue;
-                var pidStr = m.Groups[1].Value;
-                pairs.Add((file, Path.Combine(observabilityDir, $"events.{pidStr}.1.jsonl")));
+                foreach (var file in Directory.GetFiles(observabilityDir, "events.*.jsonl"))
+                {
+                    var name = Path.GetFileName(file);
+                    var m = PerPidEventsRegex.Match(name);
+                    if (!m.Success) continue;
+                    var pidStr = m.Groups[1].Value;
+                    pairs.Add((file, Path.Combine(observabilityDir, $"events.{pidStr}.1.jsonl")));
+                }
             }
-        }
-        catch { }
+            catch { }
 
-        var legacyEvents = Path.Combine(observabilityDir, "events.jsonl");
-        var legacyArchive = Path.Combine(observabilityDir, "events.1.jsonl");
-        if (File.Exists(legacyEvents) || File.Exists(legacyArchive))
-            pairs.Add((legacyEvents, legacyArchive));
+            var legacyEvents = Path.Combine(observabilityDir, "events.jsonl");
+            var legacyArchive = Path.Combine(observabilityDir, "events.1.jsonl");
+            if (File.Exists(legacyEvents) || File.Exists(legacyArchive))
+                pairs.Add((legacyEvents, legacyArchive));
+        }
 
         var activePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var (eventsFile, archiveFile) in pairs)
@@ -544,15 +560,18 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
                 fileOffsets.Remove(stale);
         }
 
-        // Reconcile all per-engine active snapshots (active.<pid>.json + legacy active.json)
+        // Reconcile all per-engine active snapshots (active.<key>.json + legacy active.json) across all verified dirs
         var snapshotFiles = new List<string>();
-        try
+        foreach (var observabilityDir in validDirs)
         {
-            snapshotFiles.AddRange(Directory.GetFiles(observabilityDir, "active.*.json"));
+            try
+            {
+                snapshotFiles.AddRange(Directory.GetFiles(observabilityDir, "active.*.json"));
+            }
+            catch { }
+            var legacyActive = Path.Combine(observabilityDir, "active.json");
+            if (File.Exists(legacyActive)) snapshotFiles.Add(legacyActive);
         }
-        catch { }
-        var legacyActive = Path.Combine(observabilityDir, "active.json");
-        if (File.Exists(legacyActive)) snapshotFiles.Add(legacyActive);
 
         foreach (var af in snapshotFiles)
         {

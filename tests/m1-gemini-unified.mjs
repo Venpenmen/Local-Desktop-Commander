@@ -235,6 +235,18 @@ const pass = name => { report.cases.push({ name, result: 'PASS' }); console.log(
   assert.notEqual(mainPid, gemPid1);
   pass('both channels run concurrently and survive stateless CLI calls');
 
+  // 7b. M1+M2 integration: Gemini engine emits provider=gemini & instance_key into trace.query
+  const trace = ok('trace.query', { limit: 100 }, instanceKey);
+  assert.ok(
+    Array.isArray(trace.observabilityDirs) &&
+    trace.observabilityDirs.some(d => d.toLowerCase().includes('\\management\\runtime\\gemini\\') && d.toLowerCase().endsWith('\\install\\engine\\test-runtime\\observability')),
+    `trace.query must include Gemini observability dir: ${JSON.stringify(trace.observabilityDirs)}`
+  );
+  const geminiEvents = (trace.events ?? []).filter(ev => ev.provider === 'gemini');
+  assert.ok(geminiEvents.length > 0, `expected provider=gemini events in trace.query, got: ${JSON.stringify(trace.events?.slice(0, 5))}`);
+  assert.ok(geminiEvents.some(ev => ev.instance_id === instanceKey), 'expected Gemini event bound to current instanceKey');
+  pass('M1+M2 integration: trace.query aggregates live Gemini provider and instance_key events');
+
   // 8. Stopping Gemini must NOT affect primary channel
   const gemStopped = ok('gemini.stop', { confirmed: true }, instanceKey);
   assert.equal(gemStopped.state, 'stopped');

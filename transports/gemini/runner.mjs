@@ -17,10 +17,11 @@ function processAlive(pid) {
   catch (error) { return error.code !== 'ESRCH'; }
 }
 export class GeminiRunner {
-  constructor(runtime, { id = 'gemini-c4', onEvent = () => {}, timeout = 20000,
+  constructor(runtime, { id = 'gemini-c4', instanceKey = null, onEvent = () => {}, timeout = 20000,
     tunnelFactory, ngrokBinary, cloudflaredBinary } = {}) {
     this.runtime = resolve(runtime);
     this.id = id;
+    this.instanceKey = instanceKey;
     this.onEvent = onEvent;
     this.timeout = timeout;
     this.tunnelFactory = tunnelFactory;
@@ -230,7 +231,7 @@ export class GeminiRunner {
         try { this.onEvent({ instance: this.id, ...event }); } catch {}
       };
       this.bridge = await createBridge(this.config, this.instance, {
-        onEvent: log, timeout: this.timeout
+        onEvent: log, timeout: this.timeout, instanceKey: this.instanceKey
       });
       if(dynamic){
         // Keep the public entry inaccessible while the random hostname is unknown.

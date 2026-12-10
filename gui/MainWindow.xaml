@@ -1116,7 +1116,7 @@
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
-            <TabItem>
+            <TabItem x:Name="ActivityTab">
                 <TabItem.Header>
                     <StackPanel Orientation="Horizontal">
                         <TextBlock Text="◉" FontSize="17" Width="28"/>

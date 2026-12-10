@@ -12,7 +12,9 @@ public partial class MainWindow
     private readonly M2ActivityCenter activityCenter = new();
     private readonly SemaphoreSlim activityGate = new(1, 1);
     private readonly DispatcherTimer activityTimer = new() { Interval = TimeSpan.FromMilliseconds(800) };
-    private string? verifiedObservabilityDir;
+    private List<string> verifiedObservabilityDirs = new();
+
+    private bool IsActivityTabSelected => ReferenceEquals(Pages?.SelectedItem, ActivityTab);
 
     private void InitializeM2()
     {
@@ -21,9 +23,9 @@ public partial class MainWindow
         Pages.SelectionChanged += async (sender, args) =>
         {
             if (args.Source != Pages) return;
-            if (Pages.SelectedIndex == 6)
+            if (IsActivityTabSelected)
             {
-                await FetchActivityAsync(forceApi: verifiedObservabilityDir is null);
+                await FetchActivityAsync(forceApi: verifiedObservabilityDirs.Count == 0);
                 activityTimer.Start();
             }
             else
@@ -33,10 +35,10 @@ public partial class MainWindow
         };
         activityTimer.Tick += async (_, _) =>
         {
-            if (closing || Pages.SelectedIndex != 6 || !activityCenter.AutoRefresh) return;
-            if (!string.IsNullOrWhiteSpace(verifiedObservabilityDir))
+            if (closing || !IsActivityTabSelected || !activityCenter.AutoRefresh) return;
+            if (verifiedObservabilityDirs.Count > 0)
             {
-                if (activityCenter.TryReadDirectIncremental(verifiedObservabilityDir))
+                if (activityCenter.TryReadDirectIncremental(verifiedObservabilityDirs))
                     return;
             }
             await FetchActivityAsync(forceApi: true);
@@ -49,15 +51,28 @@ public partial class MainWindow
         if (closing || !vm.Fresh || vm.Busy || !activityGate.Wait(0)) return;
         try
         {
-            if (!forceApi && !string.IsNullOrWhiteSpace(verifiedObservabilityDir) &&
-                activityCenter.TryReadDirectIncremental(verifiedObservabilityDir))
+            if (!forceApi && verifiedObservabilityDirs.Count > 0 &&
+                activityCenter.TryReadDirectIncremental(verifiedObservabilityDirs))
             {
                 return;
             }
             var result = await client.RequestAsync("trace.query", new { limit = 200 }, timeout: TimeSpan.FromSeconds(18));
             if (closing) return;
-            if (result.TryGetProperty("observabilityDir", out var dirProp) && dirProp.ValueKind == System.Text.Json.JsonValueKind.String)
-                verifiedObservabilityDir = dirProp.GetString();
+            var dirs = new List<string>();
+            if (result.TryGetProperty("observabilityDirs", out var dirsProp) && dirsProp.ValueKind == System.Text.Json.JsonValueKind.Array)
+            {
+                foreach (var item in dirsProp.EnumerateArray())
+                {
+                    var s = item.GetString();
+                    if (!string.IsNullOrWhiteSpace(s)) dirs.Add(s);
+                }
+            }
+            if (dirs.Count == 0 && result.TryGetProperty("observabilityDir", out var dirProp) && dirProp.ValueKind == System.Text.Json.JsonValueKind.String)
+            {
+                var s = dirProp.GetString();
+                if (!string.IsNullOrWhiteSpace(s)) dirs.Add(s);
+            }
+            if (dirs.Count > 0) verifiedObservabilityDirs = dirs;
             activityCenter.ApplyApiResponse(result);
         }
         catch (Exception)

@@ -7,7 +7,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { expectedTools, projectRoot, validateConfig } from './config.mjs';
 
 const install = join(projectRoot, 'engine');
-export async function createBridge(config, instance, { onEvent = () => {}, timeout = 20000, transportFactory } = {}) {
+export async function createBridge(config, instance, { onEvent = () => {}, timeout = 20000, transportFactory, instanceKey = null } = {}) {
   const target = validateConfig(config, instance);
   if (!Number.isInteger(timeout) || timeout < 100 || timeout > 60000)
     throw Error('INVALID_TIMEOUT');
@@ -36,6 +36,10 @@ export async function createBridge(config, instance, { onEvent = () => {}, timeo
   // Full mode is unavailable on the legacy local-dev tunnel, not on an explicitly
   // acknowledged isolated native stdio child. It is never network-exposed here.
   env.LOCAL_DC_TRANSPORT = target.accessMode === 'full' ? 'gemini-stdio' : 'local-dev';
+  env.LOCAL_DC_PROVIDER = 'gemini';
+  if (typeof instanceKey === 'string' && instanceKey.trim()) {
+    env.LOCAL_DC_INSTANCE_KEY = instanceKey.trim();
+  }
   const transport = transportFactory?.() ?? new StdioClientTransport({
     command: process.execPath,
     args: [launcher, '--test-run', ...(target.terminal ? ['--terminal'] : [])],

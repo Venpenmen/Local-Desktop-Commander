@@ -7,11 +7,12 @@ import { GeminiRunner } from './runner.mjs';
 import { writeAtomicJson } from './config.mjs';
 
 function parseArgs(argv) {
-  const opts = { runtime: null, instance: 'gemini-hosted', oauth: false, tunnel: false };
+  const opts = { runtime: null, instance: 'gemini-hosted', instanceKey: null, oauth: false, tunnel: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--runtime' && argv[i + 1]) { opts.runtime = resolve(argv[++i]); }
     else if (a === '--instance' && argv[i + 1]) { opts.instance = argv[++i]; }
+    else if (a === '--instance-key' && argv[i + 1]) { opts.instanceKey = argv[++i]; }
     else if (a === '--oauth') { opts.oauth = true; }
     else if (a === '--tunnel') { opts.tunnel = true; }
   }
@@ -82,7 +83,7 @@ function sendJson(res, statusCode, payload) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
-  const runner = new GeminiRunner(opts.runtime, { id: opts.instance, onEvent: () => {} });
+  const runner = new GeminiRunner(opts.runtime, { id: opts.instance, instanceKey: opts.instanceKey, onEvent: () => {} });
   const hostFile = join(runner.instance, 'host.json');
   const tokenFile = join(runner.instance, 'host-token.txt');
   const controlToken = randomBytes(32).toString('hex');

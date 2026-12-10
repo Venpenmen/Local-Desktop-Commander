@@ -291,7 +291,8 @@ function Start-LdcGeminiCore {
     $argList = @(
         ('"{0}"' -f $script:GeminiHostScript),
         '--runtime', ('"{0}"' -f $script:GeminiRuntimeDir),
-        '--instance', $script:GeminiInstanceId
+        '--instance', $script:GeminiInstanceId,
+        '--instance-key', $script:Instance.key
     )
     if ($Arguments.oauth -eq $true) { $argList += '--oauth' }
     if ($Arguments.tunnel -eq $true) { $argList += '--tunnel' }
