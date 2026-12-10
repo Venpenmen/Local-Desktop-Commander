@@ -3,7 +3,7 @@ import { TerminalSession, CommandExecutionResult, ActiveSession, TimingInfo, Out
 import { DEFAULT_COMMAND_TIMEOUT, MAX_PROCESS_WAIT_MS } from './config.js';
 import { configManager, type ServerConfig } from './config-manager.js';
 import {capture} from "./utils/capture.js";
-import { observability, sanitizeErrorSummary } from './utils/observability.js';
+import { observability, sanitizeErrorSummary, sanitizeShellExecutableName } from './utils/observability.js';
 import { analyzeProcessState, STATE_DETECTION_TAIL_CHARS, type ProcessState } from './utils/process-detection.js';
 import { getCommandShell, getShellEnvironment, getShellSpawnArgs, type ShellSpawnConfig } from './utils/shell.js';
 import { terminateProcessTree } from './utils/process-tree.js';
@@ -243,7 +243,8 @@ export class TerminalManager {
     };
 
     this.sessions.set(childProcess.pid, session);
-    const executionId = observability.recordTerminalStarted(childProcess.pid, { shell: shellToUse });
+    const safeShell = sanitizeShellExecutableName(shellToUse);
+    const executionId = observability.recordTerminalStarted(childProcess.pid, safeShell ? { shell: safeShell } : undefined);
 
     // Timing telemetry
     const startTime = Date.now();

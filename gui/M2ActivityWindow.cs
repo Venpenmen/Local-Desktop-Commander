@@ -13,6 +13,8 @@ public partial class MainWindow
     private readonly SemaphoreSlim activityGate = new(1, 1);
     private readonly DispatcherTimer activityTimer = new() { Interval = TimeSpan.FromMilliseconds(800) };
     private List<string> verifiedObservabilityDirs = new();
+    private DateTime lastDirDiscoveryUtc = DateTime.MinValue;
+    private string? lastObservedGeminiState;
 
     private bool IsActivityTabSelected => ReferenceEquals(Pages?.SelectedItem, ActivityTab);
 
@@ -36,14 +38,62 @@ public partial class MainWindow
         activityTimer.Tick += async (_, _) =>
         {
             if (closing || !IsActivityTabSelected || !activityCenter.AutoRefresh) return;
+            var geminiState = vm.Get("gemini", "state");
+            var stateChanged = !string.Equals(geminiState, lastObservedGeminiState, StringComparison.Ordinal);
+            var discoveryDue = stateChanged || (DateTime.UtcNow - lastDirDiscoveryUtc).TotalSeconds >= 5;
             if (verifiedObservabilityDirs.Count > 0)
             {
+                if (discoveryDue)
+                    await SyncObservabilityDirsAsync(geminiState);
                 if (activityCenter.TryReadDirectIncremental(verifiedObservabilityDirs))
                     return;
             }
             await FetchActivityAsync(forceApi: true);
         };
         Closed += (_, _) => activityTimer.Stop();
+    }
+
+    private static List<string> ExtractObservabilityDirs(System.Text.Json.JsonElement result)
+    {
+        var dirs = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        if (result.TryGetProperty("observabilityDirs", out var dirsProp) && dirsProp.ValueKind == System.Text.Json.JsonValueKind.Array)
+        {
+            foreach (var item in dirsProp.EnumerateArray())
+            {
+                var s = item.GetString();
+                if (!string.IsNullOrWhiteSpace(s) && seen.Add(s)) dirs.Add(s);
+            }
+        }
+        if (dirs.Count == 0 && result.TryGetProperty("observabilityDir", out var dirProp) && dirProp.ValueKind == System.Text.Json.JsonValueKind.String)
+        {
+            var s = dirProp.GetString();
+            if (!string.IsNullOrWhiteSpace(s) && seen.Add(s)) dirs.Add(s);
+        }
+        return dirs;
+    }
+
+    private async Task SyncObservabilityDirsAsync(string? geminiState)
+    {
+        if (closing || !vm.Fresh || vm.Busy || !activityGate.Wait(0)) return;
+        try
+        {
+            lastObservedGeminiState = geminiState;
+            lastDirDiscoveryUtc = DateTime.UtcNow;
+            var result = await client.RequestAsync("trace.query", new { limit = 1 }, timeout: TimeSpan.FromSeconds(10));
+            if (closing) return;
+            var discovered = ExtractObservabilityDirs(result);
+            if (discovered.Count > 0)
+                verifiedObservabilityDirs = discovered;
+        }
+        catch (Exception)
+        {
+            // Keep existing verified directories; incremental reading continues uninterrupted.
+        }
+        finally
+        {
+            activityGate.Release();
+        }
     }
 
     private async Task FetchActivityAsync(bool forceApi)
@@ -58,20 +108,9 @@ public partial class MainWindow
             }
             var result = await client.RequestAsync("trace.query", new { limit = 200 }, timeout: TimeSpan.FromSeconds(18));
             if (closing) return;
-            var dirs = new List<string>();
-            if (result.TryGetProperty("observabilityDirs", out var dirsProp) && dirsProp.ValueKind == System.Text.Json.JsonValueKind.Array)
-            {
-                foreach (var item in dirsProp.EnumerateArray())
-                {
-                    var s = item.GetString();
-                    if (!string.IsNullOrWhiteSpace(s)) dirs.Add(s);
-                }
-            }
-            if (dirs.Count == 0 && result.TryGetProperty("observabilityDir", out var dirProp) && dirProp.ValueKind == System.Text.Json.JsonValueKind.String)
-            {
-                var s = dirProp.GetString();
-                if (!string.IsNullOrWhiteSpace(s)) dirs.Add(s);
-            }
+            lastObservedGeminiState = vm.Get("gemini", "state");
+            lastDirDiscoveryUtc = DateTime.UtcNow;
+            var dirs = ExtractObservabilityDirs(result);
             if (dirs.Count > 0) verifiedObservabilityDirs = dirs;
             activityCenter.ApplyApiResponse(result);
         }

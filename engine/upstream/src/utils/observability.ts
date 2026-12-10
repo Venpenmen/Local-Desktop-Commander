@@ -153,6 +153,18 @@ function safeBasename(value: unknown): string | undefined {
   return (base || trimmed).slice(0, 80);
 }
 
+export function sanitizeShellExecutableName(rawShell: unknown): string | null {
+  if (typeof rawShell !== 'string') return null;
+  const trimmed = rawShell.trim().replace(/^["']+|["']+$/g, '').trim();
+  if (!trimmed) return null;
+  const segments = trimmed.split(/[\\/]+/).filter(Boolean);
+  const candidate = segments.length > 0 ? segments[segments.length - 1] : trimmed;
+  if (!candidate || candidate === '.' || candidate === '..' || /[\r\n\0]/.test(candidate)) {
+    return null;
+  }
+  return candidate.length > 64 ? candidate.slice(0, 64) : candidate;
+}
+
 function isRelativeInsideRoot(rel: string): boolean {
   if (rel === '') return true;
   if (rel === '..' || rel.startsWith('..' + path.sep) || rel.startsWith('../')) return false;
@@ -817,6 +829,22 @@ class ObservabilityRecorder {
 
     if (!isObservabilityEnabled()) return executionId;
 
+    let sanitizedDetail: Record<string, unknown> | null = null;
+    if (detail) {
+      sanitizedDetail = { ...detail };
+      if ('shell' in sanitizedDetail) {
+        const safeShell = sanitizeShellExecutableName(sanitizedDetail.shell);
+        if (safeShell) {
+          sanitizedDetail.shell = safeShell;
+        } else {
+          delete sanitizedDetail.shell;
+        }
+      }
+      if (Object.keys(sanitizedDetail).length === 0) {
+        sanitizedDetail = null;
+      }
+    }
+
     const record: ActiveExecutionRecord = {
       executionId,
       kind: 'terminal',
@@ -826,7 +854,7 @@ class ObservabilityRecorder {
       startedAtUtc: new Date(startedAtMs).toISOString(),
       status: 'running',
       pid,
-      detail: detail ?? null,
+      detail: sanitizedDetail,
     };
     this.activeExecutions.set(executionId, record);
 
@@ -842,7 +870,7 @@ class ObservabilityRecorder {
       event_type: 'execution.started',
       status: 'running',
       duration_ms: null,
-      arg_summary: { pid, ...(detail ?? {}) },
+      arg_summary: { pid, ...(sanitizedDetail ?? {}) },
     });
     this.scheduleSnapshot();
     return executionId;

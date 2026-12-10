@@ -160,7 +160,52 @@ async function main() {
       await fs.rm(path.dirname(e2eSub), { recursive: true, force: true }).catch(() => {});
     }
 
-    console.log('\nALL PACKAGE B TESTS PASSED (8/8)');
+    // 9. P1.2: Custom absolute shell path is sanitized to executable basename in both events and active snapshot
+    const obsMod = await import(new URL('../engine/upstream/dist/utils/observability.js', import.meta.url));
+    assert.equal(obsMod.sanitizeShellExecutableName('C:\\Users\\SecretOwner\\PrivateTools\\custom-pwsh.exe'), 'custom-pwsh.exe');
+    assert.equal(obsMod.sanitizeShellExecutableName('"/opt/internal/bin/zsh"'), 'zsh');
+    assert.equal(obsMod.sanitizeShellExecutableName('   '), null);
+    assert.equal(obsMod.sanitizeShellExecutableName('..'), null);
+
+    const shellStateDir = path.join(tempBase, 'shell-privacy-state');
+    await fs.mkdir(shellStateDir, { recursive: true });
+    const { spawnSync } = await import('node:child_process');
+    const obsUrl = new URL('../engine/upstream/dist/utils/observability.js', import.meta.url).href;
+    const childCode = `
+      const { observability } = await import(${JSON.stringify(obsUrl)});
+      const execId = observability.recordTerminalStarted(88888, {
+        shell: 'C:\\\\Users\\\\SecretOwner\\\\PrivateTools\\\\custom-pwsh.exe',
+      });
+      await new Promise((r) => setTimeout(r, 300));
+      console.log(execId);
+    `;
+    const run = spawnSync(process.execPath, ['--input-type=module', '-e', childCode], {
+      env: { ...process.env, LOCAL_DC_STATE_DIR: shellStateDir },
+      encoding: 'utf8',
+      windowsHide: true,
+    });
+    assert.equal(run.status, 0, run.stderr);
+    const execId = run.stdout.trim();
+    const shellObsDir = path.join(shellStateDir, 'observability');
+    const evFiles = (await fs.readdir(shellObsDir)).filter((f) => /^events\..+\.jsonl$/.test(f));
+    const snapFiles = (await fs.readdir(shellObsDir)).filter((f) => /^active\..+\.json$/.test(f));
+    assert.ok(evFiles.length >= 1, 'shell privacy events file must exist');
+    assert.ok(snapFiles.length >= 1, 'shell privacy active snapshot must exist');
+    const evRaw = await fs.readFile(path.join(shellObsDir, evFiles[0]), 'utf8');
+    const snapRaw = await fs.readFile(path.join(shellObsDir, snapFiles[0]), 'utf8');
+    assert.ok(!evRaw.includes('SecretOwner') && !evRaw.includes('PrivateTools'), 'events JSONL must not leak absolute shell path');
+    assert.ok(!snapRaw.includes('SecretOwner') && !snapRaw.includes('PrivateTools'), 'active snapshot must not leak absolute shell path');
+    const startedEv = evRaw.split(/\r?\n/).filter((l) => l.trim()).map((l) => JSON.parse(l))
+      .find((e) => e.execution_id === execId && e.event_type === 'execution.started');
+    assert.ok(startedEv, 'execution.started event must exist');
+    assert.equal(startedEv.arg_summary?.shell, 'custom-pwsh.exe');
+    const snapObj = JSON.parse(snapRaw);
+    const activeExec = (snapObj.active_executions ?? []).find((x) => x.execution_id === execId);
+    assert.ok(activeExec, 'active snapshot must contain running terminal execution');
+    assert.equal(activeExec.detail?.shell, 'custom-pwsh.exe');
+    console.log('PASS  P1.2 custom absolute shell path sanitized to executable basename in events and active snapshot');
+
+    console.log('\nALL PACKAGE B TESTS PASSED (9/9)');
   } finally {
     if (prevRoot === undefined) delete process.env.LOCAL_DC_ROOT;
     else process.env.LOCAL_DC_ROOT = prevRoot;

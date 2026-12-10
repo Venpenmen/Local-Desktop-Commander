@@ -251,7 +251,7 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
 
     private readonly Dictionary<string, long> fileOffsets = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, EngineStatusItem> enginesByKey = new(StringComparer.OrdinalIgnoreCase);
-    private string? trackedObsDir;
+    private readonly HashSet<string> trackedObsDirs = new(StringComparer.OrdinalIgnoreCase);
     private string? preferencesPath;
     private string providerFilter = "全部";
     private string statusFilter = "全部";
@@ -423,7 +423,7 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
         enginesByKey.Clear();
         Engines.Clear();
         EngineEvents.Clear();
-        trackedObsDir = null;
+        trackedObsDirs.Clear();
         executionFilter = "";
         SelectedRow = null;
         RefreshView();
@@ -480,12 +480,16 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
         if (validDirs.Count == 0)
             return false;
 
-        var dirKey = string.Join("|", validDirs.OrderBy(d => d, StringComparer.OrdinalIgnoreCase));
-        if (!string.Equals(trackedObsDir, dirKey, StringComparison.OrdinalIgnoreCase))
+        // Only reset incremental offsets when switching to a completely disjoint workspace directory set.
+        // Dynamically adding a newly created provider directory (e.g., Gemini starting after ChatGPT)
+        // preserves existing file offsets so historical events are never re-read.
+        if (trackedObsDirs.Count > 0 && !validDirs.Any(d => trackedObsDirs.Contains(d)))
         {
-            trackedObsDir = dirKey;
             fileOffsets.Clear();
+            trackedObsDirs.Clear();
         }
+        trackedObsDirs.Clear();
+        foreach (var d in validDirs) trackedObsDirs.Add(d);
 
         // Discover per-PID/key event files (events.<key>.jsonl + archive events.<key>.1.jsonl) plus legacy events.jsonl across all verified dirs
         var pairs = new List<(string Current, string Archive)>();
@@ -514,42 +518,53 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
         foreach (var (eventsFile, archiveFile) in pairs)
         {
             activePaths.Add(eventsFile);
-            if (IsReparsePoint(eventsFile) || IsReparsePoint(archiveFile))
-                continue;
+            try
+            {
+                if (IsReparsePoint(eventsFile) || IsReparsePoint(archiveFile))
+                    continue;
 
-            if (!fileOffsets.TryGetValue(eventsFile, out var offset))
-            {
-                var currentLen = File.Exists(eventsFile) ? new FileInfo(eventsFile).Length : 0;
-                if (currentLen < InitialTailBytes && File.Exists(archiveFile))
+                if (!fileOffsets.TryGetValue(eventsFile, out var offset))
                 {
-                    var archiveBudget = InitialTailBytes - currentLen;
-                    ReadTailCompleteLines(archiveFile, archiveBudget);
-                }
-                fileOffsets[eventsFile] = File.Exists(eventsFile)
-                    ? ReadTailCompleteLines(eventsFile, InitialTailBytes)
-                    : 0;
-            }
-            else if (File.Exists(eventsFile))
-            {
-                var currentLen = new FileInfo(eventsFile).Length;
-                if (currentLen < offset)
-                {
-                    // Rotation detected: drain unread tail of rotated archive starting from previous offset.
-                    if (File.Exists(archiveFile))
+                    var currentLen = File.Exists(eventsFile) ? new FileInfo(eventsFile).Length : 0;
+                    if (currentLen < InitialTailBytes && File.Exists(archiveFile))
                     {
-                        var archiveLen = new FileInfo(archiveFile).Length;
-                        if (archiveLen > offset)
-                            _ = ReadCompleteLinesFromOffset(archiveFile, offset);
-                        else if (archiveLen > 0)
-                            _ = ReadTailCompleteLines(archiveFile, InitialTailBytes);
+                        var archiveBudget = InitialTailBytes - currentLen;
+                        ReadTailCompleteLines(archiveFile, archiveBudget);
                     }
-                    offset = 0;
+                    fileOffsets[eventsFile] = File.Exists(eventsFile)
+                        ? ReadTailCompleteLines(eventsFile, InitialTailBytes)
+                        : 0;
                 }
-                if (currentLen > offset)
+                else if (File.Exists(eventsFile))
                 {
-                    offset = ReadCompleteLinesFromOffset(eventsFile, offset);
+                    var currentLen = new FileInfo(eventsFile).Length;
+                    if (currentLen < offset)
+                    {
+                        // Rotation detected: drain unread tail of rotated archive starting from previous offset.
+                        if (File.Exists(archiveFile))
+                        {
+                            var archiveLen = new FileInfo(archiveFile).Length;
+                            if (archiveLen > offset)
+                                _ = ReadCompleteLinesFromOffset(archiveFile, offset);
+                            else if (archiveLen > 0)
+                                _ = ReadTailCompleteLines(archiveFile, InitialTailBytes);
+                        }
+                        offset = 0;
+                    }
+                    if (currentLen > offset)
+                    {
+                        offset = ReadCompleteLinesFromOffset(eventsFile, offset);
+                    }
+                    fileOffsets[eventsFile] = offset;
                 }
-                fileOffsets[eventsFile] = offset;
+            }
+            catch (IOException)
+            {
+                // Concurrent log rotation, rename, or deletion on one file must not disrupt other files or the WPF UI.
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Transient sharing/ACL lock on one file; retry on next tick without affecting other providers.
             }
         }
 

@@ -221,9 +221,55 @@ if (m2Only)
         c3Center.FilterByExecution("proc:7777:10:1");
         Require(c3Center.Rows.Count == 1 && c3Center.Rows[0].RequestId == "req_new",
             "M2 Commit 3 filters by non-latest LinkedExecutionId");
+
+        // P1.1 & P2.1: Dynamic multi-dir discovery preserves existing file offsets, handles disjoint switch, and isolates per-file IO errors
+        var dynDirA = Path.Combine(m2ObsTemp, "dyn-chatgpt");
+        var dynDirB = Path.Combine(m2ObsTemp, "dyn-gemini");
+        var dynDirC = Path.Combine(m2ObsTemp, "dyn-other");
+        Directory.CreateDirectory(dynDirA);
+        var fileA = Path.Combine(dynDirA, "events.9101_aaaaaaaa.jsonl");
+        File.WriteAllText(fileA,
+            "{\"schema\":1,\"event_id\":\"dyn-a1\",\"seq\":1,\"timestamp\":\"2026-12-10T01:00:00Z\",\"engine_key\":\"9101_aaaaaaaa\",\"engine_pid\":9101,\"provider\":\"openai\",\"request_id\":\"req_dyn_a1\",\"tool_name\":\"list_directory\",\"event_type\":\"request.completed\",\"status\":\"completed\",\"duration_ms\":5}\n");
+        var dynCenter = new M2ActivityCenter();
+        Require(dynCenter.TryReadDirectIncremental(new[] { dynDirA }) && dynCenter.TotalCount == 1,
+            "P1.1 initial single-dir incremental read ingests ChatGPT event");
+
+        // Simulate Gemini starting after ActivityTab is already open
+        Directory.CreateDirectory(dynDirB);
+        var fileB = Path.Combine(dynDirB, "events.9202_bbbbbbbb.jsonl");
+        File.WriteAllText(fileB,
+            "{\"schema\":1,\"event_id\":\"dyn-b1\",\"seq\":1,\"timestamp\":\"2026-12-10T01:00:01Z\",\"engine_key\":\"9202_bbbbbbbb\",\"engine_pid\":9202,\"provider\":\"gemini\",\"request_id\":\"req_dyn_b1\",\"tool_name\":\"read_file\",\"event_type\":\"request.completed\",\"status\":\"completed\",\"duration_ms\":7}\n");
+        // Overwrite historical byte range in fileA only to prove existing offset is NOT re-read when dirB is added, and append a new line at tail
+        File.AppendAllText(fileA,
+            "{\"schema\":1,\"event_id\":\"dyn-a2\",\"seq\":2,\"timestamp\":\"2026-12-10T01:00:02Z\",\"engine_key\":\"9101_aaaaaaaa\",\"engine_pid\":9101,\"provider\":\"openai\",\"request_id\":\"req_dyn_a2\",\"tool_name\":\"get_file_info\",\"event_type\":\"request.completed\",\"status\":\"completed\",\"duration_ms\":4}\n");
+        Require(dynCenter.TryReadDirectIncremental(new[] { dynDirA, dynDirB }) &&
+                dynCenter.TotalCount == 3 &&
+                dynCenter.Rows.Any(r => r.RequestId == "req_dyn_b1" && r.Provider == "gemini") &&
+                dynCenter.Rows.Any(r => r.RequestId == "req_dyn_a2"),
+            "P1.1 dynamic dir discovery ingests newly created Gemini dir while preserving existing ChatGPT offset");
+
+        // P2.1: Exclusive lock on one provider's event file must not block reading another provider's file
+        File.AppendAllText(fileB,
+            "{\"schema\":1,\"event_id\":\"dyn-b2\",\"seq\":2,\"timestamp\":\"2026-12-10T01:00:03Z\",\"engine_key\":\"9202_bbbbbbbb\",\"engine_pid\":9202,\"provider\":\"gemini\",\"request_id\":\"req_dyn_b2\",\"tool_name\":\"list_directory\",\"event_type\":\"request.completed\",\"status\":\"completed\",\"duration_ms\":6}\n");
+        using (var lockStream = new FileStream(fileA, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            Require(dynCenter.TryReadDirectIncremental(new[] { dynDirA, dynDirB }) &&
+                    dynCenter.TotalCount == 4 &&
+                    dynCenter.Rows.Any(r => r.RequestId == "req_dyn_b2"),
+                "P2.1 per-file IO lock on one provider does not block incremental read of other provider");
+        }
+
+        // Disjoint directory switch resets cleanly and ingests new workspace events
+        Directory.CreateDirectory(dynDirC);
+        var fileC = Path.Combine(dynDirC, "events.9303_cccccccc.jsonl");
+        File.WriteAllText(fileC,
+            "{\"schema\":1,\"event_id\":\"dyn-c1\",\"seq\":1,\"timestamp\":\"2026-12-10T01:00:04Z\",\"engine_key\":\"9303_cccccccc\",\"engine_pid\":9303,\"provider\":\"openai\",\"request_id\":\"req_dyn_c1\",\"tool_name\":\"list_directory\",\"event_type\":\"request.completed\",\"status\":\"completed\",\"duration_ms\":3}\n");
+        Require(dynCenter.TryReadDirectIncremental(new[] { dynDirC }) &&
+                dynCenter.Rows.Any(r => r.RequestId == "req_dyn_c1"),
+            "P1.1 disjoint directory switch resets tracked offsets cleanly");
     }
     finally { Directory.Delete(m2ObsTemp, true); }
-    Console.WriteLine("M2 OBSERVABILITY GUI CONTRACT TESTS PASSED (27/27)");
+    Console.WriteLine("M2 OBSERVABILITY GUI CONTRACT TESTS PASSED (31/31)");
     return;
 }
 try {
