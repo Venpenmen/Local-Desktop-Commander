@@ -129,6 +129,15 @@
         <Style TargetType="TextBox">
             <Setter Property="Background" Value="{DynamicResource Surface}"/>
             <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+            <Setter Property="CaretBrush" Value="{DynamicResource TextPrimary}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Border}"/>
+            <Setter Property="Padding" Value="9,7"/>
+            <Setter Property="MinHeight" Value="36"/>
+        </Style>
+        <Style TargetType="PasswordBox">
+            <Setter Property="Background" Value="{DynamicResource Surface}"/>
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}"/>
+            <Setter Property="CaretBrush" Value="{DynamicResource TextPrimary}"/>
             <Setter Property="BorderBrush" Value="{DynamicResource Border}"/>
             <Setter Property="Padding" Value="9,7"/>
             <Setter Property="MinHeight" Value="36"/>
@@ -900,6 +909,7 @@
                                         </Border>
                                         <TextBlock Text="工具模式与文件访问权限" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
                                     </StackPanel>
+                                    <TextBlock Text="{Binding ChatGptTargetSummary}" Style="{StaticResource Hint}" Margin="0,0,0,10"/>
                                     <TextBlock Text="工具模式" Style="{StaticResource Hint}" Margin="0,0,0,6"/>
                                     <ComboBox x:Name="ToolMode" Width="305" HorizontalAlignment="Left"
                                               SelectedValuePath="Tag">

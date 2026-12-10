@@ -135,6 +135,7 @@ public partial class MainWindow : Window
         AccessMode.SelectedValue = vm.Get("fileAccess", "target", "mode");
         RootPath.Text = vm.Get("fileAccess", "target", "allowedRoot") ?? "";
         formRevision = vm.Get("configuration", "revision");
+        LoadNetworkForm();
     }
     private async Task Refresh(bool load)
     {
@@ -142,7 +143,8 @@ public partial class MainWindow : Window
         try
         {
             await Read();
-            if (load) LoadForm();
+            if (load || formRevision is null) LoadForm();
+            if (geminiConfigRevision is null && vm.GeminiAvailable) await LoadGeminiFormsAsync();
             if (vm.Message == "正在读取实例…" || vm.Message.StartsWith("状态读取失败：", StringComparison.Ordinal)) vm.Message = "实例状态已更新。";
         }
         catch (Exception e) { vm.Invalidate(); vm.Message = "状态读取失败：" + e.Message; }

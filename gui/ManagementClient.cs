@@ -40,7 +40,10 @@ public sealed class ManagementClient(string root)
 
         using var process = Process.Start(info) ?? throw new IOException("管理 CLI 子进程启动失败");
         using var timer = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(90));
-        // Read exactly one JSON line; never block on ReadToEndAsync/stderr EOF if a detached child inherited a pipe handle.
+        // Continuously drain stderr in the background so heavy stderr never fills the pipe buffer,
+        // while reading exactly one JSON line from stdout and never waiting for detached grandchild EOF.
+        process.ErrorDataReceived += (_, _) => { };
+        process.BeginErrorReadLine();
         var outputLine = process.StandardOutput.ReadLineAsync(timer.Token);
         var request = new Dictionary<string, object?>
         {
@@ -61,6 +64,10 @@ public sealed class ManagementClient(string root)
         {
             // The operation might still be running. Do NOT repeat the mutation.
             throw new TimeoutException("管理调用超时，操作结果未知。请先刷新实际状态，不要重复提交。");
+        }
+        finally
+        {
+            try { process.CancelErrorRead(); } catch { }
         }
         if (string.IsNullOrWhiteSpace(raw))
             throw new IOException("管理接口未返回 JSON，请核实目标工作区和运行环境");

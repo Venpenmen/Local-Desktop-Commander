@@ -70,11 +70,14 @@ public sealed class GuiState : INotifyPropertyChanged
     public string ProxyStatus => Get("instance","transport") != "openai"
         ? "当前为 local-dev，本实例不使用托管代理配置。"
         : $"已保存代理目标：{Get("configuration","proxy") ?? "自动选择"}。运行中的实际代理无法从当前协议直接读取。";
+    public string ChatGptTargetSummary =>
+        $"当前目标：{(Get("configuration","target","mode") == "terminal" ? "完整终端模式 (21 项)" : "文件模式 (14 项)")}  ·  " +
+        $"权限：{PermissionHeadline}\n" +
+        $"当前授权根目录：{Get("fileAccess","target","allowedRoot") ?? "未配置"}";
     public string CredentialStatus => Get("instance","transport") != "openai"
         ? "当前实例不使用托管隧道凭据。"
-        : TransportValue("credentials","configured") == "True"
-            ? "已配置 · Windows DPAPI 加密保存，密钥不可查看。"
-            : "未配置 · 可通过现有安全交互控制台设置。";
+        : $"当前 Tunnel ID：{Get("configuration","tunnelId") ?? "未配置"}\n" +
+          $"Runtime Key：{(TransportValue("credentials","configured") == "True" ? "已配置（Windows DPAPI 加密保存，密钥不可查看）" : "未配置（可在下方输入并加密保存）")}";
     public bool FullAvailable => Get("instance","transport") == "openai";
     public string FullNotice => FullAvailable
         ? "Full 允许跨本机盘符访问，仍受 Windows ACL 限制。"
@@ -331,7 +334,8 @@ public sealed class GuiState : INotifyPropertyChanged
             : $"未运行 · 目标模式：{Get("gemini", "fileAccess", "target", "toolMode") ?? "files"} / {GeminiPermissionHeadline}";
     public string GeminiServiceSummary =>
         Get("gemini", "state") == "running"
-            ? $"PID {Get("gemini", "pid") ?? "—"} · 引擎 PID {Get("gemini", "enginePid") ?? "—"} · 模式 {Get("gemini", "fileAccess", "actual", "toolMode") ?? "—"}"
+            ? $"PID {Get("gemini", "pid") ?? "—"} · 引擎 PID {Get("gemini", "enginePid") ?? "—"} · 模式 {Get("gemini", "fileAccess", "actual", "toolMode") ?? "—"}" +
+              (Get("gemini", "host", "aclHardened") == "False" ? " · 警告：令牌 ACL 未收紧" : "")
             : Get("gemini", "state") == "unsafe"
                 ? $"进程归属异常：{Get("gemini", "reason") ?? "请核查运行状态"}"
                 : "等待启动（独立于 ChatGPT 通道）";

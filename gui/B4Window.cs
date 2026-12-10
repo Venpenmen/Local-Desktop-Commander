@@ -141,7 +141,7 @@ public partial class MainWindow
         await Run(async () =>
         {
             await Read();
-            if (!vm.CanManageHosted || networkRevision != vm.Get("configuration", "revision"))
+            if (!vm.Fresh || vm.Get("instance", "transport") != "openai" || networkRevision != vm.Get("configuration", "revision"))
                 throw new InvalidOperationException("REVISION_CONFLICT：请先重新读取当前配置");
             if (vm.Get("actual", "state") is "unsafe" or "starting")
                 throw new InvalidOperationException("当前实例状态不允许修改网络配置");
@@ -177,7 +177,7 @@ public partial class MainWindow
         await Run(async () =>
         {
             await Read();
-            if (!vm.CanManageHosted || networkRevision != vm.Get("configuration", "revision"))
+            if (!vm.Fresh || vm.Get("instance", "transport") != "openai" || networkRevision != vm.Get("configuration", "revision"))
                 throw new InvalidOperationException("REVISION_CONFLICT：请先重新读取当前配置");
             await Mutate("tunnel.set", new
             {

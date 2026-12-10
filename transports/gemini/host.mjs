@@ -21,18 +21,22 @@ function parseArgs(argv) {
 }
 
 function restrictFileAcl(file) {
-  if (process.platform !== 'win32') return;
+  if (process.platform !== 'win32') return { hardened: true };
   try {
     const icacls = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'icacls.exe');
     const user = process.env.USERDOMAIN
       ? `${process.env.USERDOMAIN}\\${process.env.USERNAME}`
       : process.env.USERNAME;
-    if (!user) return;
+    if (!user) return { hardened: false, code: 'USER_UNKNOWN' };
     execFileSync(icacls, [file, '/inheritance:r', '/grant:r', `${user}:(M)`, 'SYSTEM:(F)'], {
       windowsHide: true, stdio: 'ignore', timeout: 8000
     });
+    return { hardened: true };
   } catch (error) {
-    try { process.stderr.write(`ACL_WARNING: ${String(error?.code ?? error?.message ?? 'icacls_failed')}\n`); } catch {}
+    const rawCode = typeof error?.code === 'string' ? error.code.toUpperCase() : '';
+    const code = /^[A-Z0-9_]{1,32}$/.test(rawCode) ? rawCode : 'ICACLS_FAILED';
+    try { process.stderr.write(`ACL_WARNING: ${code}\n`); } catch {}
+    return { hardened: false, code };
   }
 }
 
@@ -88,6 +92,8 @@ async function main() {
   let shuttingDown = false;
   let shutdownStarted = false;
   let controlBusy = false;
+  let activeControl = null;
+  let aclHardened = true;
 
   const cleanupFiles = () => {
     for (const file of [hostFile, tokenFile]) {
@@ -99,14 +105,22 @@ async function main() {
     if (shutdownStarted) return;
     shutdownStarted = true;
     shuttingDown = true;
-    const drainUntil = Date.now() + 5000;
-    while (controlBusy && Date.now() < drainUntil) {
-      await new Promise(r => setTimeout(r, 50));
+    const serverClosed = server ? new Promise(r => server.close(r)) : Promise.resolve();
+    if (activeControl) {
+      let drainTimer = null;
+      const drained = await Promise.race([
+        activeControl.then(() => true, () => true),
+        new Promise(r => { drainTimer = setTimeout(() => r(false), 15000); })
+      ]);
+      if (drainTimer) clearTimeout(drainTimer);
+      if (!drained) {
+        try { process.stderr.write('SHUTDOWN_DRAIN_TIMEOUT\n'); } catch {}
+      }
     }
     try {
       if (server) {
         server.closeAllConnections?.();
-        await new Promise(r => server.close(r));
+        await serverClosed;
       }
     } catch {}
     try { await runner.stop(); } catch {}
@@ -145,51 +159,58 @@ async function main() {
             pid: process.pid,
             startedUtc,
             oauth: opts.oauth,
-            tunnel: opts.tunnel
+            tunnel: opts.tunnel,
+            aclHardened
           }
         });
       }
       if (controlBusy) {
         return sendJson(res, 409, { ok: false, error: 'BUSY' });
       }
+      if (req.method === 'POST' && url.pathname === '/shutdown') {
+        shuttingDown = true;
+        sendJson(res, 200, { ok: true, stopping: true });
+        setImmediate(() => { void shutdown(0); });
+        return;
+      }
       controlBusy = true;
-      try {
-        if (req.method === 'POST' && url.pathname === '/tunnel/check') {
-          if (!runner.tunnel) return sendJson(res, 409, { ok: false, error: 'TUNNEL_NOT_RUNNING' });
-          const verified = await runner.tunnel.recheck();
-          return sendJson(res, 200, { ok: true, result: { verified, ...runner.tunnel.status() } });
-        }
-        if (req.method === 'POST' && url.pathname === '/oauth/register') {
-          if (runner.status.connection.mode !== 'oauth') {
-            return sendJson(res, 409, { ok: false, error: 'OAUTH_GATEWAY_NOT_RUNNING' });
+      const controlTask = (async () => {
+        try {
+          if (req.method === 'POST' && url.pathname === '/tunnel/check') {
+            if (!runner.tunnel) return sendJson(res, 409, { ok: false, error: 'TUNNEL_NOT_RUNNING' });
+            const verified = await runner.tunnel.recheck();
+            return sendJson(res, 200, { ok: true, result: { verified, ...runner.tunnel.status() } });
           }
-          const body = await readJsonBody(req);
-          const registered = runner.gateway.registerManual(body.callbackUrl);
-          return sendJson(res, 200, { ok: true, result: { clientConfigured: true, updated: registered.updated } });
-        }
-        if (req.method === 'POST' && url.pathname === '/oauth/arm') {
-          if (runner.status.connection.mode !== 'oauth') {
-            return sendJson(res, 409, { ok: false, error: 'OAUTH_GATEWAY_NOT_RUNNING' });
+          if (req.method === 'POST' && url.pathname === '/oauth/register') {
+            if (runner.status.connection.mode !== 'oauth') {
+              return sendJson(res, 409, { ok: false, error: 'OAUTH_GATEWAY_NOT_RUNNING' });
+            }
+            const body = await readJsonBody(req);
+            const registered = runner.gateway.registerManual(body.callbackUrl);
+            return sendJson(res, 200, { ok: true, result: { clientConfigured: true, updated: registered.updated } });
           }
-          return sendJson(res, 200, { ok: true, result: runner.gateway.armApproval() });
-        }
-        if (req.method === 'POST' && url.pathname === '/oauth/revoke') {
-          if (runner.status.connection.mode !== 'oauth') {
-            return sendJson(res, 409, { ok: false, error: 'OAUTH_GATEWAY_NOT_RUNNING' });
+          if (req.method === 'POST' && url.pathname === '/oauth/arm') {
+            if (runner.status.connection.mode !== 'oauth') {
+              return sendJson(res, 409, { ok: false, error: 'OAUTH_GATEWAY_NOT_RUNNING' });
+            }
+            return sendJson(res, 200, { ok: true, result: runner.gateway.armApproval() });
           }
-          return sendJson(res, 200, { ok: true, result: runner.gateway.revokeAll() });
+          if (req.method === 'POST' && url.pathname === '/oauth/revoke') {
+            if (runner.status.connection.mode !== 'oauth') {
+              return sendJson(res, 409, { ok: false, error: 'OAUTH_GATEWAY_NOT_RUNNING' });
+            }
+            return sendJson(res, 200, { ok: true, result: runner.gateway.revokeAll() });
+          }
+          return sendJson(res, 404, { ok: false, error: 'UNKNOWN_ROUTE' });
+        } catch (error) {
+          return sendJson(res, 400, { ok: false, error: String(error?.message ?? 'OPERATION_FAILED') });
+        } finally {
+          controlBusy = false;
         }
-        if (req.method === 'POST' && url.pathname === '/shutdown') {
-          shuttingDown = true;
-          sendJson(res, 200, { ok: true, stopping: true });
-          setImmediate(() => { void shutdown(0); });
-          return;
-        }
-        return sendJson(res, 404, { ok: false, error: 'UNKNOWN_ROUTE' });
-      } catch (error) {
-        return sendJson(res, 400, { ok: false, error: String(error?.message ?? 'OPERATION_FAILED') });
-      } finally {
-        controlBusy = false;
+      })();
+      activeControl = controlTask;
+      try { await controlTask; } finally {
+        if (activeControl === controlTask) activeControl = null;
       }
     });
 
@@ -201,7 +222,8 @@ async function main() {
     const controlPort = server.address().port;
     mkdirSync(runner.instance, { recursive: true });
     writeFileSync(tokenFile, controlToken, { encoding: 'utf8', mode: 0o600 });
-    restrictFileAcl(tokenFile);
+    const aclResult = restrictFileAcl(tokenFile);
+    aclHardened = aclResult.hardened;
     writeAtomicJson(hostFile, {
       schema: 1,
       runtime: opts.runtime,
@@ -210,7 +232,8 @@ async function main() {
       controlPort,
       startedUtc,
       oauth: opts.oauth,
-      tunnel: opts.tunnel
+      tunnel: opts.tunnel,
+      aclHardened
     });
   } catch (error) {
     cleanupFiles();
