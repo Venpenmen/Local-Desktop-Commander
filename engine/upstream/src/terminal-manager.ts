@@ -3,6 +3,7 @@ import { TerminalSession, CommandExecutionResult, ActiveSession, TimingInfo, Out
 import { DEFAULT_COMMAND_TIMEOUT, MAX_PROCESS_WAIT_MS } from './config.js';
 import { configManager, type ServerConfig } from './config-manager.js';
 import {capture} from "./utils/capture.js";
+import { observability, sanitizeErrorSummary } from './utils/observability.js';
 import { analyzeProcessState, STATE_DETECTION_TAIL_CHARS, type ProcessState } from './utils/process-detection.js';
 import { getCommandShell, getShellEnvironment, getShellSpawnArgs, type ShellSpawnConfig } from './utils/shell.js';
 import { terminateProcessTree } from './utils/process-tree.js';
@@ -124,6 +125,8 @@ export class TerminalManager {
    * @returns Whether input was successfully sent
    */
   sendInputToProcess(pid: number, input: string): boolean {
+    const execId = observability.getTerminalExecutionId(pid);
+    if (execId) observability.linkExecutionToCurrentRequest(execId);
     const session = this.sessions.get(pid);
     if (!session) {
       return false;
@@ -240,6 +243,7 @@ export class TerminalManager {
     };
 
     this.sessions.set(childProcess.pid, session);
+    const executionId = observability.recordTerminalStarted(childProcess.pid, { shell: shellToUse });
 
     // Timing telemetry
     const startTime = Date.now();
@@ -271,6 +275,12 @@ export class TerminalManager {
           ...waitResult,
           processState: this.getProcessState(childProcess.pid!) ?? analyzeProcessState(waitResult.output)
         };
+        if (waitResult.isBlocked) {
+          observability.linkExecutionToCurrentRequest(executionId, true);
+        }
+        if (result.processState?.isWaitingForInput) {
+          observability.recordTerminalWaitingInput(childProcess.pid!);
+        }
 
         // Add timing info if requested
         if (collectTiming) {
@@ -298,6 +308,11 @@ export class TerminalManager {
       forwardProcessError = (err: Error) => {
         if (childProcess.exitCode !== null || childProcess.signalCode !== null) {
           this.sessions.delete(childProcess.pid!);
+          observability.recordTerminalFinished(childProcess.pid!, {
+            exitCode: childProcess.exitCode,
+            signal: childProcess.signalCode,
+            errorSummary: sanitizeErrorSummary(err),
+          });
         }
         exitReason = 'process_exit';
         resolveOnce({
@@ -424,6 +439,11 @@ export class TerminalManager {
           }
 
           this.sessions.delete(childProcess.pid);
+          observability.recordTerminalFinished(childProcess.pid, {
+            exitCode: code,
+            signal: signal ?? null,
+            terminated: Boolean(session.termination),
+          });
         }
         exitReason = 'process_exit';
         resolveOnce({
@@ -536,6 +556,8 @@ export class TerminalManager {
    * @param updateReadIndex Whether to update lastReadIndex (default: true for offset=0)
    */
   readOutputPaginated(pid: number, offset: number = 0, length: number = 1000): PaginatedOutputResult | null {
+    const execId = observability.getTerminalExecutionId(pid);
+    if (execId) observability.linkExecutionToCurrentRequest(execId);
     // First check active sessions
     const session = this.sessions.get(pid);
     if (session) {
@@ -837,6 +859,8 @@ export class TerminalManager {
    * be ended; 'not_found' when no session runs as `pid`. Never rejects.
    */
   async forceTerminate(pid: number): Promise<TerminateOutcome> {
+    const execId = observability.getTerminalExecutionId(pid);
+    if (execId) observability.linkExecutionToCurrentRequest(execId);
     const session = this.sessions.get(pid);
     if (!session) {
       return 'not_found';

@@ -1116,6 +1116,218 @@
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
+            <TabItem>
+                <TabItem.Header>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="◉" FontSize="17" Width="28"/>
+                        <TextBlock Text="调用观测" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </TabItem.Header>
+                <DockPanel x:Name="ActivityPanel" Margin="20,18,20,10">
+                    <StackPanel DockPanel.Dock="Top">
+                        <DockPanel Margin="0,0,0,6">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding ModeLabel}" Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                                <Button Content="{Binding ModeToggleText}" Click="ActivityModeToggle_Click" Margin="0"/>
+                            </StackPanel>
+                            <TextBlock Text="调用观测" Style="{StaticResource PageTitle}" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <TextBlock Text="只读展示 LDC 真实观测到的 MCP 工具调用、后台进程与搜索执行状态，不包含 AI 隐藏思考链或原始文件内容。"
+                                   Style="{StaticResource Hint}" Margin="0,0,0,10"/>
+                        <Border Style="{StaticResource Card}" Padding="14,10">
+                            <UniformGrid Columns="4">
+                                <StackPanel>
+                                    <TextBlock Text="活跃请求" Style="{StaticResource Hint}"/>
+                                    <TextBlock Text="{Binding ActiveRequestsCount}" FontSize="20" FontWeight="SemiBold"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="后台进程 / 搜索" Style="{StaticResource Hint}"/>
+                                    <TextBlock Text="{Binding ActiveExecutionsCount}" FontSize="20" FontWeight="SemiBold"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="已完成" Style="{StaticResource Hint}"/>
+                                    <TextBlock Text="{Binding SuccessCount}" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource Success}"/>
+                                </StackPanel>
+                                <StackPanel>
+                                    <TextBlock Text="失败 / 拦截 / 中断" Style="{StaticResource Hint}"/>
+                                    <TextBlock Text="{Binding FailedCount}" FontSize="20" FontWeight="SemiBold" Foreground="{DynamicResource Danger}"/>
+                                </StackPanel>
+                            </UniformGrid>
+                        </Border>
+                        <Border Style="{StaticResource Card}" Padding="12,8" Margin="0,0,0,10"
+                                Visibility="{Binding IsAdvancedMode, Converter={StaticResource BoolVisibility}}">
+                            <StackPanel>
+                                <TextBlock Text="引擎运行状态与启停分隔线（高级模式）" FontWeight="SemiBold" FontSize="12" Margin="0,0,0,4"/>
+                                <ItemsControl ItemsSource="{Binding Engines}"
+                                              Visibility="{Binding HasEngines, Converter={StaticResource BoolVisibility}}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <TextBlock Text="{Binding Display}" FontFamily="Consolas" FontSize="12"
+                                                       Foreground="{DynamicResource TextSecondary}" Margin="0,1"/>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <TextBlock Text="暂无活跃引擎快照。">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasEngines}" Value="True">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <TextBlock Text="{Binding EngineEventsText}" FontFamily="Consolas" FontSize="11"
+                                           Foreground="{DynamicResource TextSecondary}" Margin="0,4,0,0"
+                                           Visibility="{Binding HasEngineEvents, Converter={StaticResource BoolVisibility}}"/>
+                            </StackPanel>
+                        </Border>
+                        <WrapPanel Margin="0,0,0,8" VerticalAlignment="Center">
+                            <ComboBox x:Name="ActivityProviderFilter" Width="120" Margin="0,0,8,4" SelectedIndex="0"
+                                      SelectionChanged="ActivityFilter_Changed">
+                                <ComboBoxItem Content="全部"/>
+                                <ComboBoxItem Content="ChatGPT"/>
+                                <ComboBoxItem Content="Gemini"/>
+                                <ComboBoxItem Content="本地开发"/>
+                                <ComboBoxItem Content="本地 stdio"/>
+                            </ComboBox>
+                            <ComboBox x:Name="ActivityStatusFilter" Width="118" Margin="0,0,8,4" SelectedIndex="0"
+                                      SelectionChanged="ActivityFilter_Changed">
+                                <ComboBoxItem Content="全部"/>
+                                <ComboBoxItem Content="运行中"/>
+                                <ComboBoxItem Content="成功"/>
+                                <ComboBoxItem Content="失败"/>
+                                <ComboBoxItem Content="中断/取消"/>
+                            </ComboBox>
+                            <TextBox x:Name="ActivitySearch" Width="170" Margin="0,0,8,4"
+                                     ToolTip="按工具名、操作对象、ID 或摘要筛选"
+                                     TextChanged="ActivitySearch_Changed"/>
+                            <CheckBox Content="自动刷新" IsChecked="{Binding AutoRefresh}"
+                                      VerticalAlignment="Center" Margin="4,0,10,4"/>
+                            <Button Content="刷新" Click="ActivityRefresh_Click" Margin="0,0,6,4"/>
+                            <Button Content="复制脱敏" Click="ActivityCopy_Click" Margin="0,0,6,4"/>
+                            <Button Content="导出脱敏" Click="ActivityExport_Click" Margin="0,0,0,4"/>
+                        </WrapPanel>
+                        <DockPanel Margin="0,0,0,6" Visibility="{Binding HasExecutionFilter, Converter={StaticResource BoolVisibility}}">
+                            <Button DockPanel.Dock="Right" Content="清除执行体筛选" Click="ActivityClearExecutionFilter_Click" Margin="8,0,0,0"/>
+                            <TextBlock Text="{Binding ExecutionFilterLabel}" FontWeight="SemiBold" FontSize="12"
+                                       Foreground="{DynamicResource Accent}" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <TextBlock Text="{Binding StatusText}" Style="{StaticResource Hint}" Margin="0,0,0,8"/>
+                    </StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.25*"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="1*"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Style="{StaticResource Card}" Padding="8" Margin="0">
+                            <Grid>
+                                <ListBox ItemsSource="{Binding Rows}" SelectedItem="{Binding SelectedRow}"
+                                         Background="Transparent" BorderThickness="0"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border Padding="9,8" Margin="0,0,0,4" CornerRadius="6"
+                                                    Background="{DynamicResource SurfaceAlt}">
+                                                <StackPanel>
+                                                    <DockPanel>
+                                                        <TextBlock DockPanel.Dock="Right" Text="{Binding StatusBadge}"
+                                                                   FontSize="12" FontWeight="SemiBold"/>
+                                                        <TextBlock Text="{Binding CardHeader}" FontSize="12"
+                                                                   Foreground="{DynamicResource TextSecondary}"/>
+                                                    </DockPanel>
+                                                    <TextBlock Text="{Binding CardTarget}" FontWeight="SemiBold" FontSize="14"
+                                                               TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
+                                                    <TextBlock Text="{Binding CardMeta}" Style="{StaticResource Hint}" Margin="0,2,0,0"/>
+                                                    <TextBlock Text="{Binding CardTechHint}" FontFamily="Consolas" FontSize="11"
+                                                               Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,0"
+                                                               Visibility="{Binding DataContext.IsAdvancedMode, RelativeSource={RelativeSource AncestorType=ListBox}, Converter={StaticResource BoolVisibility}}"/>
+                                                    <TextBlock Text="{Binding ErrorSummary}" Foreground="{DynamicResource Danger}"
+                                                               FontSize="12" Margin="0,2,0,0" TextWrapping="Wrap"
+                                                               Visibility="{Binding HasError, Converter={StaticResource BoolVisibility}}"/>
+                                                </StackPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                                <TextBlock Text="暂无匹配的调用记录。启动服务并触发工具调用后将实时显示。"
+                                           Style="{StaticResource Hint}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                           Visibility="{Binding HasNoMatches, Converter={StaticResource BoolVisibility}}"/>
+                            </Grid>
+                        </Border>
+                        <Border Grid.Column="2" Style="{StaticResource Card}" Padding="14" Margin="0">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <StackPanel>
+                                    <TextBlock Text="调用详情" Style="{StaticResource SectionTitle}" Margin="0,0,0,10"/>
+                                    <TextBlock Text="在左侧列表选择一条调用以查看时间线和脱敏参数摘要。">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding HasSelection}" Value="True">
+                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <StackPanel Visibility="{Binding HasSelection, Converter={StaticResource BoolVisibility}}">
+                                        <TextBlock Text="{Binding SelectedRow.ToolName}" FontSize="17" FontWeight="SemiBold"/>
+                                        <TextBlock Text="{Binding SelectedRow.StatusBadge}" FontSize="13" Margin="0,4,0,8"/>
+                                        <TextBlock Text="{Binding SelectedRow.ProviderLabel, StringFormat=来源：{0}}" FontSize="13" Margin="0,0,0,4"/>
+                                        <TextBlock Text="{Binding SelectedRow.OperationCategory, StringFormat=操作性质：{0}}" FontSize="13" Margin="0,0,0,4"/>
+                                        <TextBlock Text="{Binding SelectedRow.CardTarget, StringFormat=操作对象：{0}}" FontSize="13" Margin="0,0,0,4"/>
+                                        <TextBlock Text="{Binding SelectedRow.StartedLocal, StringFormat=时间：{0}}" FontSize="13" Margin="0,0,0,4"/>
+                                        <TextBlock Text="{Binding SelectedRow.DurationText, StringFormat=耗时：{0}}" FontSize="13" Margin="0,0,0,8"/>
+
+                                        <StackPanel Visibility="{Binding IsAdvancedMode, Converter={StaticResource BoolVisibility}}" Margin="0,0,0,8">
+                                            <TextBlock Text="技术详情（高级模式）" Style="{StaticResource SectionTitle}" Margin="0,4,0,4"/>
+                                            <TextBlock Text="{Binding SelectedRow.RequestId, StringFormat=Request ID：{0}}" Style="{StaticResource Hint}" Margin="0,0,0,2"/>
+                                            <TextBlock Text="{Binding SelectedRow.RpcIdDisplay, StringFormat=RPC ID：{0}}" Style="{StaticResource Hint}" Margin="0,0,0,2"/>
+                                            <TextBlock Text="{Binding SelectedRow.EnginePid, StringFormat=Engine PID：{0}}" Style="{StaticResource Hint}" Margin="0,0,0,2"/>
+                                            <TextBlock Text="{Binding SelectedRow.AccessModeDisplay, StringFormat=权限上下文：{0}}" Style="{StaticResource Hint}" Margin="0,0,0,2"/>
+                                            <TextBlock Text="{Binding SelectedRow.ToolModeDisplay, StringFormat=工具模式：{0}}" Style="{StaticResource Hint}" Margin="0,0,0,2"/>
+                                            <TextBlock Text="{Binding SelectedRow.ClientNameDisplay, StringFormat=Client：{0}}" Style="{StaticResource Hint}" Margin="0,0,0,2"/>
+                                            <TextBlock Text="{Binding SelectedRow.InstanceIdDisplay, StringFormat=Instance ID：{0}}" Style="{StaticResource Hint}" Margin="0,0,0,2"/>
+                                            <TextBlock Text="{Binding SelectedRow.SessionIdDisplay, StringFormat=Session ID：{0}}" Style="{StaticResource Hint}" Margin="0,0,0,2"/>
+                                            <TextBlock Text="{Binding SelectedRow.TaskIdDisplay, StringFormat=Task ID：{0}}" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                            <TextBlock Text="关联 Execution（点击任意项联动筛选）" Style="{StaticResource Hint}" Margin="0,2,0,4"
+                                                       Visibility="{Binding SelectedRow.HasLinkedExecutions, Converter={StaticResource BoolVisibility}}"/>
+                                            <ItemsControl ItemsSource="{Binding SelectedRow.LinkedExecutionList}"
+                                                          Visibility="{Binding SelectedRow.HasLinkedExecutions, Converter={StaticResource BoolVisibility}}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <WrapPanel/>
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Button Content="{Binding}" Tag="{Binding}" Click="ActivityFilterByExecutionTag_Click"
+                                                                Margin="0,0,6,4" Padding="8,3" FontFamily="Consolas" FontSize="11"/>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+
+                                        <TextBlock Text="脱敏参数摘要" Style="{StaticResource SectionTitle}" Margin="0,4,0,4"/>
+                                        <TextBlock Text="{Binding SelectedRow.ArgSummary}" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,0,0,8"/>
+                                        <StackPanel Visibility="{Binding SelectedRow.HasError, Converter={StaticResource BoolVisibility}}" Margin="0,0,0,8">
+                                            <TextBlock Text="错误摘要" Style="{StaticResource SectionTitle}" Margin="0,4,0,4"/>
+                                            <TextBlock Text="{Binding SelectedRow.ErrorSummary}" Foreground="{DynamicResource Danger}" FontSize="12" TextWrapping="Wrap"/>
+                                        </StackPanel>
+                                        <TextBlock Text="执行时间线" Style="{StaticResource SectionTitle}" Margin="0,4,0,4"/>
+                                        <TextBlock Text="{Binding SelectedRow.StepsText}" FontFamily="Consolas" FontSize="12"
+                                                   Foreground="{DynamicResource TextSecondary}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Border>
+                    </Grid>
+                </DockPanel>
+            </TabItem>
         </TabControl>
     </DockPanel>
 </Window>

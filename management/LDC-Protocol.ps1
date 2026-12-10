@@ -145,7 +145,7 @@ function Invoke-LdcRequest {
         }
         $reply.instance = $script:Instance.key
         $reply.result = switch ($operation) {
-            capabilities { $operations=@('capabilities','state','config.get','versions','events','logs','task.get','extensions','diagnose','start','stop','restart','rollback','select','root.set','access.set','network.set','tunnel.set','credential.set','credential.clear','version.install','version.remove','version.verify','version.activate',
+            capabilities { $operations=@('capabilities','state','config.get','versions','events','logs','trace.query','task.get','extensions','diagnose','start','stop','restart','rollback','select','root.set','access.set','network.set','tunnel.set','credential.set','credential.clear','version.install','version.remove','version.verify','version.activate',
                 'gemini.state','gemini.config.get','gemini.config.set','gemini.start','gemini.stop','gemini.restart',
                 'gemini.tunnel.capabilities','gemini.tunnel.provider.get','gemini.tunnel.provider.set',
                 'gemini.tunnel.credential.set','gemini.tunnel.credential.clear','gemini.tunnel.check',
@@ -159,6 +159,7 @@ function Invoke-LdcRequest {
             'version.verify' { Test-LdcVersionIntegrity ([string]$Request.arguments.id) }
             events { ,@(Get-LdcEvents) }
             logs { Get-LdcLogs }
+            'trace.query' { Get-LdcTraceQuery $Request.arguments }
             'task.get' {
                 $task = Get-LdcRecentTask
                 if ($Request.arguments.id -and $Request.arguments.id -ne $task.id) { throw 'TASK_NOT_FOUND' }

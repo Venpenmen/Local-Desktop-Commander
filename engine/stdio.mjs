@@ -69,22 +69,29 @@ if (process.argv.includes('--check-root')) {
     }
     const { terminalManager } = await import('./upstream/dist/terminal-manager.js');
     const { searchManager } = await import('./upstream/dist/search-manager.js');
+    const { observability } = await import('./upstream/dist/utils/observability.js');
+    observability.recordEngineStarted({
+        access_mode: accessMode,
+        terminal: process.env.LOCAL_DC_TERMINAL === '1',
+        remote: process.env.LOCAL_DC_REMOTE === '1',
+    });
     let stopping = false;
-    async function stopManagedWork() {
+    async function stopManagedWork(reason = 'shutdown') {
         if (stopping) return;
         stopping = true;
         searchManager.dispose();
         const sessions = terminalManager.listActiveSessions();
         const outcomes = await Promise.all(sessions.map(({ pid }) => terminalManager.forceTerminate(pid)));
+        observability.recordEngineStopping(reason);
         if (outcomes.includes('failed')) {
             process.stderr.write('Local DC could not stop every managed terminal session.\n');
             process.exitCode = 1;
         }
     }
-    process.stdin.once('end', stopManagedWork);
+    process.stdin.once('end', () => { stopManagedWork('stdin_eof'); });
     for (const signal of ['SIGINT', 'SIGTERM']) {
         process.once(signal, () => {
-            stopManagedWork().finally(() => { process.stdin.pause(); });
+            stopManagedWork(signal).finally(() => { process.stdin.pause(); });
         });
     }
 }

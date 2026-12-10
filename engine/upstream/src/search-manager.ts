@@ -5,6 +5,7 @@ import path from 'path';
 import fs from 'fs/promises';
 import { validatePath } from './tools/filesystem.js';
 import { capture } from './utils/capture.js';
+import { observability, sanitizeErrorSummary } from './utils/observability.js';
 import { logger } from './utils/logger.js';
 import { getRipgrepPath } from './utils/ripgrep-resolver.js';
 import { isExcelFile } from './utils/files/index.js';
@@ -315,6 +316,9 @@ const MAX_KEPT_ERROR_CHARS = 64 * 1024;
     };
 
     this.sessions.set(sessionId, session);
+    const executionId = observability.recordSearchStarted(sessionId, {
+      search_type: options.searchType,
+    });
 
     // Set up process event handlers
     this.setupProcessHandlers(session);
@@ -389,6 +393,10 @@ const MAX_KEPT_ERROR_CHARS = 64 * 1024;
     // Only wait for ripgrep first chunk - Excel results merge asynchronously
     await firstChunk;
 
+    if (!session.isComplete) {
+      observability.linkExecutionToCurrentRequest(executionId, true);
+    }
+
     return { ...this.stateOf(session), results: [...session.results] };
   }
 
@@ -405,6 +413,8 @@ const MAX_KEPT_ERROR_CHARS = 64 * 1024;
     returnedCount: number;
     hasMoreResults: boolean;      // Results past this page: found already, or still to come
   } {
+    const execId = observability.getSearchExecutionId(sessionId);
+    if (execId) observability.linkExecutionToCurrentRequest(execId);
     const session = this.sessions.get(sessionId);
     
     if (!session) {
@@ -493,6 +503,8 @@ const MAX_KEPT_ERROR_CHARS = 64 * 1024;
    * Terminate a search session (like force_terminate)
    */
   terminateSearch(sessionId: string): boolean {
+    const execId = observability.getSearchExecutionId(sessionId);
+    if (execId) observability.linkExecutionToCurrentRequest(execId);
     const session = this.sessions.get(sessionId);
     
     if (!session) {
@@ -1249,6 +1261,14 @@ const MAX_KEPT_ERROR_CHARS = 64 * 1024;
     session.isComplete = true;
     session.endTime = Date.now();
     clearTimeout(session.timeoutTimer);
+    observability.recordSearchFinished(session.id, {
+      outcome: session.outcome,
+      totalMatches: session.totalMatches,
+      runtimeMs: session.endTime - session.startTime,
+      errorSummary: session.failure
+        ? sanitizeErrorSummary('error' in session.failure ? session.failure.error : session.failure.ripgrepEnded)
+        : null,
+    });
 
     capture('search_session_completed', {
       sessionId: session.id,

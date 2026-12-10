@@ -49,3 +49,13 @@ Additional structured error codes: `INVALID_PACKAGE`, `PACKAGE_HASH_MISMATCH`, `
 State adds configuration.accessModes keyed by version ID and fileAccess with actual, target and restartRequired fields. The observed access policy is null until a current engine process reports it. Target includes mode and the retained restricted allowedRoot. The engine reports its policy independently of the tool mode.
 
 Send an access.set request with arguments version, mode (restricted or full), confirmed: true and the current revision. Full requires explicit local acknowledgment. Stop the target instance before changing access or the root, then start it again. Configuration revisions include accessModes. INVALID_ROOT identifies a rejected root, INVALID_ACCESS_MODE identifies a malformed mode, ACCESS_BUSY requires stopping the target and ACCESS_UNAVAILABLE identifies an unsupported instance. See [file access](file-access.md).
+
+## M2 runtime call observability (`trace.query`)
+
+The read-only `trace.query` operation extends management API v1 (discoverable via `capabilities.operations`) to query redacted MCP tool-call and long-running execution events recorded by the runtime engine under `<version-runtime>/observability/`.
+
+- Arguments (all optional): `{limit (1–1000, default 200), sinceSeqByEngine ({ "<engine_pid>": <seq> }), sinceSeq (>= 0, single-engine compatibility fallback), provider, tool, status, extraDirs ([...])}`.
+- Result: `{schema: 1, instance, observabilityDir, observabilityDirs, engineAlive, engines, active, events, totalReturned, lastSeq, lastSeqByEngine}`.
+- Per-engine active snapshots are stored in `active.<engine_pid>.json` (with legacy `active.json` fallback) so multiple engines never overwrite each other; `engines` reports three-state liveness (`engineState`: `alive | dead | unknown`, plus `engineAlive` boolean) verified against `(engine_pid, engine_birth_utc)`. Missing birth timestamps report `unknown` rather than alive; dead PIDs have lingering requests/executions marked `interrupted`.
+- Per-engine event logs are stored in `events.<engine_pid>.jsonl` (rotating to `events.<engine_pid>.1.jsonl`), eliminating cross-process write/rotation races while retaining read fallback for legacy `events.1.jsonl` / `events.jsonl`. Events are deduplicated by `event_id` and ordered by `(timestamp, engine_pid, seq)`. Additional runtime observability directories can be aggregated via `observability/sources.json` or `extraDirs`.
+- Events never store raw file contents, full command-line arguments, or credentials (including `Authorization: Bearer/Basic`, JWT, and API keys); `error_summary` is defensively redacted at both engine write time and management read time.

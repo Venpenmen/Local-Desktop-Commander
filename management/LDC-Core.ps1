@@ -773,6 +773,266 @@ function Get-LdcLogs {
     @{tunnelPath=$version.LogFile;activityPath=$script:ActivityPath;tunnel=@(Get-LdcLogSummary $version.LogFile);events=@(Get-LdcEvents)}
 }
 
+function Get-LdcEngineProcessState {
+    param([int]$ProcessId,[string]$BirthUtc)
+    if ($ProcessId -le 0) { return 'dead' }
+    $proc = Get-LdcProcess $ProcessId
+    if (!$proc) { return 'dead' }
+    if ([string]::IsNullOrWhiteSpace($BirthUtc)) { return 'unknown' }
+    try {
+        $expected = [datetimeoffset]::Parse($BirthUtc).UtcDateTime
+        $actual = ([datetime]$proc.CreationDate).ToUniversalTime()
+        if ([math]::Abs(($expected - $actual).TotalSeconds) -le 15) { return 'alive' }
+        return 'dead'
+    } catch { return 'unknown' }
+}
+
+function Test-LdcEngineProcessAlive {
+    param([int]$ProcessId,[string]$BirthUtc)
+    return ((Get-LdcEngineProcessState $ProcessId $BirthUtc) -eq 'alive')
+}
+
+function Get-LdcTraceQuery {
+    param($Arguments)
+    $limit = 200
+    if ($Arguments -and $null -ne $Arguments.limit) {
+        if ($Arguments.limit -isnot [int] -and $Arguments.limit -isnot [long]) { throw 'INVALID_ARGUMENT' }
+        $limit = [int]$Arguments.limit
+        if ($limit -lt 1 -or $limit -gt 1000) { throw 'INVALID_ARGUMENT' }
+    }
+    $sinceSeq = 0
+    if ($Arguments -and $null -ne $Arguments.sinceSeq) {
+        if ($Arguments.sinceSeq -isnot [int] -and $Arguments.sinceSeq -isnot [long]) { throw 'INVALID_ARGUMENT' }
+        $sinceSeq = [int]$Arguments.sinceSeq
+        if ($sinceSeq -lt 0) { throw 'INVALID_ARGUMENT' }
+    }
+    $usePerEngineCursor = $false
+    $sinceSeqMap = New-Object 'System.Collections.Generic.Dictionary[string,int]' ([System.StringComparer]::Ordinal)
+    if ($Arguments -and $null -ne $Arguments.sinceSeqByEngine) {
+        $rawMap = $Arguments.sinceSeqByEngine
+        if ($rawMap -is [System.Collections.IDictionary]) {
+            $usePerEngineCursor = $true
+            foreach ($k in $rawMap.Keys) {
+                $val = $rawMap[$k]
+                if ($val -isnot [int] -and $val -isnot [long]) { throw 'INVALID_ARGUMENT' }
+                $iv = [int]$val
+                if ($iv -lt 0) { throw 'INVALID_ARGUMENT' }
+                $sinceSeqMap[[string]$k] = $iv
+            }
+        } elseif ($rawMap -is [psobject]) {
+            $usePerEngineCursor = $true
+            foreach ($prop in $rawMap.PSObject.Properties) {
+                $val = $prop.Value
+                if ($val -isnot [int] -and $val -isnot [long]) { throw 'INVALID_ARGUMENT' }
+                $iv = [int]$val
+                if ($iv -lt 0) { throw 'INVALID_ARGUMENT' }
+                $sinceSeqMap[[string]$prop.Name] = $iv
+            }
+        } else {
+            throw 'INVALID_ARGUMENT'
+        }
+    }
+    $providerFilter = if ($Arguments -and $Arguments.provider -is [string] -and $Arguments.provider.Trim()) { $Arguments.provider.Trim() } else { $null }
+    $toolFilter = if ($Arguments -and $Arguments.tool -is [string] -and $Arguments.tool.Trim()) { $Arguments.tool.Trim() } else { $null }
+    $statusFilter = if ($Arguments -and $Arguments.status -is [string] -and $Arguments.status.Trim()) { $Arguments.status.Trim() } else { $null }
+
+    $observed = Get-LdcObservation
+    $version = if ($observed.Version) { $observed.Version } else { $script:Versions[(Get-LdcSelection).target.version] }
+    $runtimeDir = Split-Path -Parent $version.LogFile
+    $obsDir = Join-Path $runtimeDir 'observability'
+    Assert-LdcPlainPath $obsDir
+
+    $obsDirs = New-Object System.Collections.Generic.List[string]
+    $seenDirs = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
+    if ($seenDirs.Add($obsDir)) { $obsDirs.Add($obsDir) }
+
+    $sourcesFile = Join-Path $obsDir 'sources.json'
+    Assert-LdcPlainPath $sourcesFile
+    if (Test-Path -LiteralPath $sourcesFile -PathType Leaf) {
+        try {
+            $srcCfg = Read-LdcJson $sourcesFile
+            $cfgDirs = if ($srcCfg -is [System.Array]) { $srcCfg } elseif ($srcCfg -and $srcCfg.dirs) { @($srcCfg.dirs) } else { @() }
+            foreach ($d in $cfgDirs) {
+                if ($d -is [string] -and $d.Trim()) {
+                    $trimmed = $d.Trim()
+                    Assert-LdcPlainPath $trimmed
+                    if ($seenDirs.Add($trimmed)) { $obsDirs.Add($trimmed) }
+                }
+            }
+        } catch { }
+    }
+    if ($Arguments -and $null -ne $Arguments.extraDirs) {
+        if ($Arguments.extraDirs -isnot [System.Collections.IEnumerable] -or $Arguments.extraDirs -is [string]) { throw 'INVALID_ARGUMENT' }
+        foreach ($d in $Arguments.extraDirs) {
+            if ($d -isnot [string] -or !$d.Trim()) { throw 'INVALID_ARGUMENT' }
+            $trimmed = $d.Trim()
+            Assert-LdcPlainPath $trimmed
+            if ($seenDirs.Add($trimmed)) { $obsDirs.Add($trimmed) }
+        }
+    }
+
+    $activeFiles = New-Object System.Collections.Generic.List[string]
+    $sourceFiles = New-Object System.Collections.Generic.List[string]
+
+    foreach ($dir in $obsDirs) {
+        if (!(Test-Path -LiteralPath $dir -PathType Container)) { continue }
+        foreach ($item in (Get-ChildItem -LiteralPath $dir -Filter 'active.*.json' -File -ErrorAction SilentlyContinue)) {
+            Assert-LdcPlainPath $item.FullName
+            $activeFiles.Add($item.FullName)
+        }
+        $activeLegacyPath = Join-Path $dir 'active.json'
+        Assert-LdcPlainPath $activeLegacyPath
+        if (Test-Path -LiteralPath $activeLegacyPath -PathType Leaf) {
+            $activeFiles.Add($activeLegacyPath)
+        }
+
+        # Collect per-engine event files (events.<pid>[_<boot>].jsonl, archive before active) + legacy fallback
+        $pidGroups = @{}
+        foreach ($ef in (Get-ChildItem -LiteralPath $dir -Filter 'events.*.jsonl' -File -ErrorAction SilentlyContinue)) {
+            Assert-LdcPlainPath $ef.FullName
+            if ($ef.Name -match '^events\.(\d+(?:_[a-f0-9]+)?)\.1\.jsonl$') {
+                $k = $Matches[1]
+                if (!$pidGroups.ContainsKey($k)) { $pidGroups[$k] = @{ archive = $null; current = $null } }
+                $pidGroups[$k].archive = $ef.FullName
+            } elseif ($ef.Name -match '^events\.(\d+(?:_[a-f0-9]+)?)\.jsonl$') {
+                $k = $Matches[1]
+                if (!$pidGroups.ContainsKey($k)) { $pidGroups[$k] = @{ archive = $null; current = $null } }
+                $pidGroups[$k].current = $ef.FullName
+            }
+        }
+        foreach ($k in ($pidGroups.Keys | Sort-Object)) {
+            if ($pidGroups[$k].archive) { $sourceFiles.Add($pidGroups[$k].archive) }
+            if ($pidGroups[$k].current) { $sourceFiles.Add($pidGroups[$k].current) }
+        }
+        $legacyArchive = Join-Path $dir 'events.1.jsonl'
+        $legacyCurrent = Join-Path $dir 'events.jsonl'
+        Assert-LdcPlainPath $legacyArchive
+        Assert-LdcPlainPath $legacyCurrent
+        if (Test-Path -LiteralPath $legacyArchive -PathType Leaf) { $sourceFiles.Add($legacyArchive) }
+        if (Test-Path -LiteralPath $legacyCurrent -PathType Leaf) { $sourceFiles.Add($legacyCurrent) }
+    }
+
+    $engines = New-Object System.Collections.Generic.List[object]
+    $mergedRequests = New-Object System.Collections.Generic.List[object]
+    $mergedExecutions = New-Object System.Collections.Generic.List[object]
+    $anyEngineAlive = $false
+    $primaryActive = $null
+
+    foreach ($af in $activeFiles) {
+        try {
+            $snap = Read-LdcJson $af
+            if (!$snap) { continue }
+            $engineState = 'dead'
+            if ($snap.engine_pid) {
+                $engineState = Get-LdcEngineProcessState ([int]$snap.engine_pid) ([string]$snap.engine_birth_utc)
+            }
+            $alive = ($engineState -eq 'alive')
+            if ($alive) { $anyEngineAlive = $true }
+            $engineKey = if ($snap.engine_key -is [string] -and $snap.engine_key) { $snap.engine_key } elseif ($snap.engine_pid) { [string]$snap.engine_pid } else { '0' }
+            $snap | Add-Member -NotePropertyName engineKey -NotePropertyValue $engineKey -Force
+            $snap | Add-Member -NotePropertyName engineState -NotePropertyValue $engineState -Force
+            $snap | Add-Member -NotePropertyName engineAlive -NotePropertyValue $alive -Force
+            foreach ($req in @($snap.active_requests)) {
+                if ($engineState -eq 'dead') {
+                    $req | Add-Member -NotePropertyName status -NotePropertyValue 'interrupted' -Force
+                } elseif ($engineState -eq 'unknown') {
+                    $req | Add-Member -NotePropertyName status -NotePropertyValue 'unknown' -Force
+                }
+                $req | Add-Member -NotePropertyName engine_pid -NotePropertyValue $snap.engine_pid -Force
+                $mergedRequests.Add($req)
+            }
+            foreach ($exec in @($snap.active_executions)) {
+                if ($engineState -eq 'dead') {
+                    $exec | Add-Member -NotePropertyName status -NotePropertyValue 'interrupted' -Force
+                } elseif ($engineState -eq 'unknown') {
+                    $exec | Add-Member -NotePropertyName status -NotePropertyValue 'unknown' -Force
+                }
+                $exec | Add-Member -NotePropertyName engine_pid -NotePropertyValue $snap.engine_pid -Force
+                $mergedExecutions.Add($exec)
+            }
+            $engines.Add($snap)
+            if ($null -eq $primaryActive -or $alive) { $primaryActive = $snap }
+        } catch { }
+    }
+
+    $activeSummary = if ($engines.Count -gt 0) {
+        [ordered]@{
+            schema = 1
+            engine_pid = if ($primaryActive) { $primaryActive.engine_pid } else { $null }
+            engine_birth_utc = if ($primaryActive) { $primaryActive.engine_birth_utc } else { $null }
+            active_requests = $mergedRequests.ToArray()
+            active_executions = $mergedExecutions.ToArray()
+        }
+    } else { $null }
+
+    $sensitiveRegex = '(?i)\bauthorization\s*[:=]\s*(?:bearer|basic|digest|token)\s+[^\s,;''"`]+|\b(?:bearer|basic)\s+[A-Za-z0-9._~+/=-]{8,}|\b(?:authorization|x-api-key|api[ _-]*key|credential|secret|password|passwd|pwd|access[ _-]*token|refresh[ _-]*token|id[ _-]*token|token)\b\s*(?::|=|\s)\s*(?:(?:bearer|basic)\s+)?[^\s,;''"`]+|\b(?:sk-[a-z0-9_-]{10,}|ghp_[a-z0-9]{20,}|github_pat_[a-z0-9_]{20,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})\b'
+    $events = New-Object System.Collections.Generic.List[object]
+    $seenIds = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::Ordinal)
+    $lastSeq = 0
+    $lastSeqByEngine = [ordered]@{}
+    $tailCount = [math]::Min([math]::Max($limit * 4, 400), 4000)
+
+    foreach ($srcFile in $sourceFiles) {
+        foreach ($line in (Get-Content -LiteralPath $srcFile -Tail $tailCount -Encoding UTF8)) {
+            if (!$line -or !$line.Trim()) { continue }
+            try {
+                $ev = $line | ConvertFrom-Json -ErrorAction Stop
+                if ($ev.event_id -is [string] -and $ev.event_id -and !$seenIds.Add($ev.event_id)) { continue }
+                $engineCursorKey = if ($ev.engine_key -is [string] -and $ev.engine_key) { $ev.engine_key } elseif ($null -ne $ev.engine_pid) { [string]$ev.engine_pid } else { '0' }
+                $pidKey = if ($null -ne $ev.engine_pid) { [string]$ev.engine_pid } else { '0' }
+                if ($ev.seq -is [int] -or $ev.seq -is [long]) {
+                    $evSeq = [int]$ev.seq
+                    if ($evSeq -gt $lastSeq) { $lastSeq = $evSeq }
+                    if (!$lastSeqByEngine.Contains($engineCursorKey) -or $evSeq -gt [int]$lastSeqByEngine[$engineCursorKey]) {
+                        $lastSeqByEngine[$engineCursorKey] = $evSeq
+                    }
+                    if ($usePerEngineCursor) {
+                        if ($sinceSeqMap.ContainsKey($engineCursorKey) -and $evSeq -le $sinceSeqMap[$engineCursorKey]) { continue }
+                        if ($engineCursorKey -ne $pidKey -and $sinceSeqMap.ContainsKey($pidKey) -and $evSeq -le $sinceSeqMap[$pidKey]) { continue }
+                    } elseif ($sinceSeq -gt 0 -and $evSeq -le $sinceSeq) {
+                        continue
+                    }
+                }
+                if ($providerFilter -and $ev.provider -cne $providerFilter) { continue }
+                if ($toolFilter -and $ev.tool_name -cne $toolFilter) { continue }
+                if ($statusFilter -and $ev.status -cne $statusFilter) { continue }
+                if ($ev.error_summary -is [string] -and $ev.error_summary -match $sensitiveRegex) {
+                    $ev.error_summary = [regex]::Replace($ev.error_summary, $sensitiveRegex, '[认证或凭据信息已隐藏]')
+                }
+                $events.Add($ev)
+            } catch { }
+        }
+    }
+
+    [object[]]$ordered = if ($events.Count -gt 1) {
+        @($events.ToArray() | Sort-Object -Property @{Expression={ try { [datetimeoffset]::Parse([string]$_.timestamp).UtcTicks } catch { [long]0 } }}, @{Expression={[int]$_.engine_pid}}, @{Expression={[int]$_.seq}})
+    } elseif ($events.Count -eq 1) {
+        @($events[0])
+    } else {
+        @()
+    }
+    [object[]]$slice = if ($ordered.Length -gt $limit) {
+        $start = $ordered.Length - $limit
+        $ordered[$start..($ordered.Length - 1)]
+    } else {
+        $ordered
+    }
+
+    [ordered]@{
+        schema = 1
+        instance = $script:Instance.key
+        observabilityDir = $obsDir
+        observabilityDirs = $obsDirs.ToArray()
+        engineAlive = $anyEngineAlive
+        engines = $engines.ToArray()
+        active = $activeSummary
+        events = $slice
+        totalReturned = $slice.Length
+        lastSeq = $lastSeq
+        lastSeqByEngine = $lastSeqByEngine
+    }
+}
+
 function Show-LdcLogs {
     $logs = Get-LdcLogs
     Write-Host "隧道日志：$($logs.tunnelPath)"

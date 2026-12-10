@@ -28,6 +28,7 @@ public partial class MainWindow : Window
         DataContext = vm;
         InitializeB4();
         InitializeB5();
+        InitializeM2();
         ThemeSelector.SelectedValuePath = "Tag";
         ThemeSelector.SelectedValue = ThemeManager.Choice.ToString();
         var args = Environment.GetCommandLineArgs();

@@ -45,6 +45,8 @@ function Start-LdcLocalDevProxy($Version,[string]$RunMode) {
     # Only this isolated launch worker mutates its process environment.
     Remove-Item Env:CONTROL_PLANE_API_KEY -ErrorAction SilentlyContinue
     $env:LOCAL_DC_TUNNEL_TERMINAL = if ($RunMode -eq 'terminal') { '1' } else { '0' }
+    $env:LOCAL_DC_INSTANCE_KEY = $script:Instance.key
+    $env:LOCAL_DC_PROVIDER = 'local-dev'
     $env:NO_PROXY = 'localhost,127.0.0.1,::1'
     $mcpSource = if ($Version.Id -eq 'p6') { 'engine/stdio.mjs' }
         else { 'versions/' + $Version.Id + '/stdio.mjs' }
