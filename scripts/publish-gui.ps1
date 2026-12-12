@@ -17,8 +17,8 @@ Copy-Item -LiteralPath (Join-Path $project 'gui\tool-diff.mjs') -Destination (Jo
 Copy-Item -LiteralPath (Join-Path $project 'gui\tool-catalog.mjs') -Destination (Join-Path $diagnostics 'tool-catalog.mjs') -Force
 $manifest = [ordered]@{
     component = 'LocalDC management GUI'
-    version = '1.1.1'
-    channel = 'stable'
+    version = '1.2.0'
+    channel = 'release-candidate'
     mode = 'win-x64/self-contained'
     requires = 'management/LDC-CLI.ps1 in the installation selected by --root'
     executable = 'LocalDC.Gui.exe'

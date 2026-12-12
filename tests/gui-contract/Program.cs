@@ -279,7 +279,7 @@ if (m2Only)
             "P1.1 disjoint directory switch resets tracked offsets cleanly");
     }
     finally { Directory.Delete(m2ObsTemp, true); }
-    Console.WriteLine("M2 OBSERVABILITY GUI CONTRACT TESTS PASSED (31/31)");
+    Console.WriteLine("M2 OBSERVABILITY GUI CONTRACT TESTS PASSED (35/35)");
     return;
 }
 try {

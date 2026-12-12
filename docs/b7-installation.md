@@ -1,4 +1,6 @@
-# B7 Windows GUI 安装、迁移与日常启动
+# Windows GUI 安装、迁移与日常启动（v1.2.0 双端发行候选补充）
+
+**v1.2.0 候选增量：** 双端版本在原 B7 安装流程之外新增 `transports/gemini` 生产模块，安装/升级后须安装其独立 npm 依赖。最新正式发行仍为 v1.1.1；以下旧流程作为历史兼容说明。
 
 本文随 v1.1.0 正式发行更新：真实双引擎生命周期、GUI 激活和反向回滚已通过隔离验收。B7.7-R2 的官方 ChatGPT 实测覆盖 Restricted/Files、Restricted/Terminal、Full/Terminal；Full/Files 完整矩阵由用户批准 WAIVED（不标记 PASS）。B7.8 独立 GUI RC 的官方 ChatGPT read_file 调用及审计交叉核对已通过，D-ISSUE-01 关闭。旧版 RC 历史测试要求与下面的首次使用流程应区分。
 
@@ -50,3 +52,12 @@
 ## 离线整包更新
 
 软件更新与 GUI 内部引擎版本激活是两种操作。正式 v1.1.0 发行包新增 `Update-LDC-GUI.cmd`：在已停止且关闭 GUI 的已安装目录双击，输入从 GitHub Release 下载的完整 ZIP 路径与独立可信 SHA256；更新器继续执行原校验、备份、失败回滚机制，不需要在命令行手写 PowerShell 参数。关闭目标安装的 GUI，并停止该安装对应服务后，使用 `scripts/Update-LDC-GUI.ps1`，传入目标目录、完整 ZIP 和从发行方独立取得的可信 SHA-256。更新器拒绝哈希不符、危险 ZIP 路径、符号链接、Git 工作区及正在运行的目标实例；覆盖前备份文件，失败时回滚。保留备份直至更新后的本地和远程验收完成。
+
+
+## v1.2.0 从 v1.1.1 升级的新增步骤（候选版，不代表已通过正式发行验收）
+
+1. 使用独立发行候选 ZIP 和可信 SHA256，在停止**目标安装**的 ChatGPT/Gemini 引擎与所有 GUI 窗口后执行 Update；更新器也检查本目标安装路径对应的 Gemini Host `node.exe` 进程，仍在运行时拒绝覆盖。
+2. 发行包增加 Gemini `.mjs` 运行模块、`package.json`、`package-lock.json` 和 `manifest.json`；不打包 `transports/gemini/node_modules`、`management/runtime`、`engine/runtime` 或 DPAPI/OAuth 用户数据。升级只替换登记的公开文件，备份并支持失败恢复。
+3. **首次升级后重新运行一次 `Setup-LDC-GUI.cmd`**，此操作在保留现有 ChatGPT 配置、授权根、Tunnel 与 DPAPI 凭据的同时，根据 Gemini 锁定依赖清单安装缺少的 npm 生产模块。缺依赖时 Start 明确拒绝而不启动半完整 GUI。npm 下载并非 ZIP 离线内置；无网络环境须提前准备可信 npm 缓存。
+4. 完成 Setup 后通过 Start 打开 GUI，分别验证 ChatGPT/Gemini 的配置状态、Files/Terminal 真实工具和调用观测。Gemini OAuth 及公网隧道凭据独立输入/授权，绝不自动复制 ChatGPT 凭据。
+5. R5 单独完成完整 ZIP 首次安装、v1.1.1→v1.2.0 隔离升级、失败注入回滚与双端真实客户端冒烟；R6 独立审批正式安装替换。正式运行中的 v1.1.1 不作为测试靶标。

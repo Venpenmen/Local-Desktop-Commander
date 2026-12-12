@@ -64,8 +64,9 @@ public partial class MainWindow
                     confirmed = true,
                     oauth,
                     tunnel,
-                    riskAcknowledged = elevated
-                }, TimeSpan.FromSeconds(45));
+                    riskAcknowledged = elevated,
+                    startupTimeoutSeconds = 60
+                }, TimeSpan.FromSeconds(90));
             }
         });
     }
@@ -141,8 +142,9 @@ public partial class MainWindow
                 confirmed = true,
                 oauth,
                 tunnel,
-                riskAcknowledged = elevated
-            }, TimeSpan.FromSeconds(45));
+                riskAcknowledged = elevated,
+                startupTimeoutSeconds = 60
+            }, TimeSpan.FromSeconds(90));
         });
     }
 
@@ -163,8 +165,9 @@ public partial class MainWindow
         await Run(() => client.RequestAsync("gemini.restart", new
         {
             confirmed = true,
-            riskAcknowledged = elevated
-        }, TimeSpan.FromSeconds(45)));
+            riskAcknowledged = elevated,
+            startupTimeoutSeconds = 60
+        }, TimeSpan.FromSeconds(90)));
     }
 
     private void GeminiBrowseRoot_Click(object sender, RoutedEventArgs e)

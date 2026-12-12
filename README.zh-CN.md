@@ -1,8 +1,8 @@
-# Local Desktop Commander v1.1.0 — Windows GUI 正式版
+# Local Desktop Commander v1.2.0 — Windows GUI 双端发行候选
 
 [English](README.md) · **简体中文**
 
-为 MCP 客户端提供 Windows 本地文件和终端工具。本 v1.1.0 GUI 正式版适配 Desktop Commander MCP v0.3.4，通过 OpenAI Secure MCP Tunnel 接入 ChatGPT，同时保留标准 stdio。
+为 MCP 客户端提供 Windows 本地文件和终端工具。**v1.2.0 当前处于发行准备阶段，尚未正式发布**：在 v1.1.1 基础上集成 ChatGPT OpenAI Tunnel、Gemini Web MCP 通道与统一 WPF「调用观测」，继续保留标准 stdio。ChatGPT 与 Gemini 的文件根、权限和通道分别管理。
 
 ## 安装与使用
 
@@ -13,9 +13,11 @@
 5. **日常使用：** 双击 `Start-LDC-GUI.cmd`。程序检查初始化是否完整，并避免为同一安装重复打开 GUI。重复运行 Setup 也会保留已有配置，不会重复打开窗口。
 6. **从 v1.0.0/v1.0.1 迁移：** 先停止旧版对应实例，再双击 `Migrate-LDC-GUI.cmd`，按提示输入旧版安装目录。迁移入口会自动准备新版运行时，不需要先运行 Setup，也不会要求重新创建 Tunnel ID。旧版安装及加密凭据源会保留；确认新版正常工作后再决定是否退役旧版。
 
-**版本说明：** 软件 GUI 发行版本为 **v1.1.0**；默认内置 MCP 引擎仍登记为历史 `p6 / v1.0.0`，这是引擎注册标签而非软件发行版本，保留以兼容旧版配置和迁移。
+**版本说明：** 发行候选软件版本为 **v1.2.0**；默认内置 MCP 引擎仍使用管理注册 ID `p6`，不能将它误认为新软件版本或第二个引擎。已有软件稳定版为 v1.1.1。
 
-**后续软件更新：** 停止本安装的服务并关闭 GUI，下载官方发行 ZIP 及独立发布的 SHA-256，双击 `Update-LDC-GUI.cmd` 输入 ZIP 路径及可信哈希。脚本保留运行配置、备份旧文件并在写入故障时回滚；这不同于 GUI 内的 MCP 引擎版本切换。
+**软件更新：** 停止目标安装的 ChatGPT/Gemini 通道并关闭 GUI，取得正式发行 ZIP 及独立可信的 SHA-256 后，双击 `Update-LDC-GUI.cmd`。升级保留运行配置、DPAPI 凭据和工作区并备份旧文件；**升级至 v1.2.0 后须再运行一次 `Setup-LDC-GUI.cmd` 安装独立的 Gemini 锁定生产依赖**，而后使用 `Start-LDC-GUI.cmd`。若依赖尚未安装，Start 会明确拒绝。正式发行前不要拿预览包覆盖正式 v1.1.1。
+
+Gemini 网页接入在 GUI 中独立设置授权根与 Files/Terminal、Restricted/Full，按需配置 OAuth 和 Cloudflare Named/ngrok 等公网隧道；不复用 ChatGPT Runtime Key，亦不会自动生成新的 Gemini OAuth 授权。调用观测支持只读脱敏时间线/卡片视图和双端同屏，不记录 AI 隐藏思考链。参见 [v1.2.0 候选发行说明](docs/RELEASE-NOTES-v1.2.0.md)。
 
 `LDC-Manager.cmd` 是故障恢复和维护时使用的 PowerShell TUI 备用入口。普通用户只需使用以上五个主入口；`scripts/` 内其余文件属于底层实现和诊断工具，无需手动执行。
 

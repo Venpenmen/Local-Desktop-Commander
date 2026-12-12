@@ -34,6 +34,13 @@ $stored=Get-Content -LiteralPath $registrySource -Raw -Encoding UTF8|ConvertFrom
 if($stored.defaults.version -ne 'p6' -or $stored.rollback.version -ne 'p6' -or @($stored.versions|Where-Object id -eq 'p6').Count -ne 1) { throw 'UNSUPPORTED_VERSION_REGISTRY' }
 $workspace=Join-Path $root 'engine/workspace';Require-Plain $workspace
 $deps=Join-Path $root 'engine/upstream/node_modules/@modelcontextprotocol/sdk/package.json';Require-Plain $deps
+$geminiHost=Join-Path $root 'transports/gemini/host.mjs';Require-Plain $geminiHost
+$geminiPackage=Join-Path $root 'transports/gemini/package.json';Require-Plain $geminiPackage
+$geminiLock=Join-Path $root 'transports/gemini/package-lock.json';Require-Plain $geminiLock
+$geminiDeps=Join-Path $root 'transports/gemini/node_modules/@modelcontextprotocol/sdk/package.json';Require-Plain $geminiDeps
+$hasGemini=Test-Path -LiteralPath $geminiHost -PathType Leaf
+if($hasGemini -and (!(Test-Path -LiteralPath $geminiPackage -PathType Leaf) -or
+    !(Test-Path -LiteralPath $geminiLock -PathType Leaf))){throw 'GEMINI_LOCKED_PACKAGE_MISSING'}
 $profile=Join-Path $root 'engine/profile.local.yaml';Require-Plain $profile
 $authorized=Join-Path $root 'engine/allowed-root.txt';Require-Plain $authorized
 $hasProfile=Test-Path -LiteralPath $profile -PathType Leaf
@@ -50,7 +57,8 @@ if($hasProfile) {
 if($CheckOnly) {
     $sdk=if(Test-Path -LiteralPath $deps -PathType Leaf){'present'}else{'installation-required'}
     $config=if($hasProfile){'configured'}else{'first-run-required'}
-    Write-Output ('B7_SETUP_PREFLIGHT_PASS Node='+$version+' SDK='+$sdk+' config='+$config)
+    $geminiSdk=if(!$hasGemini){'not-included'}elseif(Test-Path -LiteralPath $geminiDeps -PathType Leaf){'present'}else{'installation-required'}
+    Write-Output ('B7_SETUP_PREFLIGHT_PASS Node='+$version+' SDK='+$sdk+' GeminiSDK='+$geminiSdk+' config='+$config)
     return
 }
 if(!$registryExists) { [IO.File]::Copy($registrySource,$registry) }
@@ -60,6 +68,12 @@ if(!(Test-Path -LiteralPath $deps -PathType Leaf)) {
     $output=Join-Path $root 'setup-npm-output.log';$errorLog=Join-Path $root 'setup-npm-error.log'
     $child=Start-Process -FilePath $env:ComSpec -ArgumentList '/d','/c','npm.cmd ci --omit=dev --ignore-scripts --no-audit --no-fund' -WorkingDirectory $upstream -PassThru -Wait -WindowStyle Hidden -RedirectStandardOutput $output -RedirectStandardError $errorLog
     if($child.ExitCode -ne 0 -or !(Test-Path -LiteralPath $deps -PathType Leaf)) { throw ('RUNTIME_INSTALL_FAILED: see '+$errorLog) }
+}
+if($hasGemini -and !(Test-Path -LiteralPath $geminiDeps -PathType Leaf)) {
+    $geminiDir=Join-Path $root 'transports/gemini'
+    $output=Join-Path $root 'setup-gemini-npm-output.log';$errorLog=Join-Path $root 'setup-gemini-npm-error.log'
+    $child=Start-Process -FilePath $env:ComSpec -ArgumentList '/d','/c','npm.cmd ci --omit=dev --ignore-scripts --no-audit --no-fund' -WorkingDirectory $geminiDir -PassThru -Wait -WindowStyle Hidden -RedirectStandardOutput $output -RedirectStandardError $errorLog
+    if($child.ExitCode -ne 0 -or !(Test-Path -LiteralPath $geminiDeps -PathType Leaf)) { throw ('GEMINI_RUNTIME_INSTALL_FAILED: see '+$errorLog) }
 }
 if($PrepareMigration) {
     Write-Output 'B7_MIGRATION_TARGET_READY. Runtime and empty registry initialized; no Tunnel profile, authorized root or credential was created.'

@@ -1,8 +1,8 @@
-# Local Desktop Commander v1.1.0 — Windows GUI Stable
+# Local Desktop Commander v1.2.0 — Dual-Client Windows GUI Release Candidate
 
 **English** · [简体中文](README.zh-CN.md)
 
-Local Windows file and terminal tools for MCP clients. The v1.1.0 Windows GUI Stable release adapts Desktop Commander MCP v0.3.4, uses OpenAI Secure MCP Tunnel for ChatGPT, and retains standard stdio.
+Local Windows file and terminal tools for MCP clients. **v1.2.0 is a release candidate, not yet an official stable release**. It integrates ChatGPT over the OpenAI Tunnel, Gemini Web MCP support, and a unified read-only WPF activity timeline. Both channels retain independent configuration and workspace permissions; stdio remains supported.
 
 ## Install and use
 
@@ -13,9 +13,11 @@ Local Windows file and terminal tools for MCP clients. The v1.1.0 Windows GUI St
 5. **Everyday use:** double-click `Start-LDC-GUI.cmd`. It checks that setup is complete and avoids opening a duplicate GUI for the same installation. Re-running Setup also preserves existing configuration and avoids a second window.
 6. **Upgrade from v1.0.0/v1.0.1:** stop only the old instance, then double-click `Migrate-LDC-GUI.cmd` and enter the old installation directory when prompted. The migration entrypoint prepares the new runtime automatically; you do not need to run Setup first or create another Tunnel ID. The old installation and encrypted credential source are retained. Verify the new installation before retiring the old one.
 
-**Software version 1.1.0 is distinct from the bundled MCP engine registry entry `p6` (historically labeled v1.0.0).** The latter is kept compatible for safe migration and B5 engine lifecycle.
+**The candidate software version is 1.2.0**, distinct from the preserved MCP engine registry ID `p6`. The last stable installed version remains v1.1.1 until the release gate is completed.
 
-`Update-LDC-GUI.cmd` performs a stopped-installation offline software upgrade. Download the official ZIP and independently published SHA-256; stop this installation's service and close its GUI, then launch the updater. It backs up replaced files and preserves runtime configuration. It is separate from the GUI's managed MCP engine version switch.
+`Update-LDC-GUI.cmd` upgrades only a stopped installation from a trusted ZIP and SHA-256, preserving per-instance runtime configuration and backups. Before upgrading to v1.2.0, stop **both** ChatGPT and Gemini channels and close the GUI. **Run `Setup-LDC-GUI.cmd` once after the upgrade** to install Gemini's separate locked npm production dependencies, then use Start. Do not replace the live v1.1.1 installation with an unapproved candidate. This software upgrade is separate from B5 managed engine activation.
+
+Configure Gemini's independent authorized root, tool/access modes, OAuth, and selected public tunnel in the GUI; this does not reuse the ChatGPT Runtime Key or grant Gemini access automatically. The read-only activity page shows a redacted multi-provider timeline or cards, not hidden reasoning. See the [v1.2.0 release candidate notes](docs/RELEASE-NOTES-v1.2.0.md).
 
 `LDC-Manager.cmd` opens the PowerShell TUI as a recovery/maintenance alternative. Files under `scripts/` are implementation and diagnostic helpers; ordinary users should use the five entrypoints above.
 

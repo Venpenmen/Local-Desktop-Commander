@@ -43,7 +43,12 @@ if(!(Test-Path -LiteralPath $zip -PathType Leaf) -or (Get-Item -LiteralPath $zip
 $exe=Join-Path $target 'transports/openai/bin/tunnel-client.exe'
 $gui=Join-Path $target 'GUI/LocalDC.Gui.exe'
 $live=@(Get-CimInstance Win32_Process|Where-Object {$_.ExecutablePath -eq $exe -or $_.ExecutablePath -eq $gui})
-if($live.Count){throw 'INSTALL_RUNNING'}
+# A Gemini host is a node.exe child, not tunnel-client.exe; never overwrite a live adapter.
+$geminiHost=Join-Path $target 'transports/gemini/host.mjs'
+$liveGemini=@(Get-CimInstance Win32_Process -Filter "Name='node.exe'" | Where-Object {
+    $_.CommandLine -and $_.CommandLine.IndexOf($geminiHost,[StringComparison]::OrdinalIgnoreCase) -ge 0
+})
+if($live.Count -or $liveGemini.Count){throw 'INSTALL_RUNNING'}
 $archive=[IO.Compression.ZipFile]::OpenRead($zip)
 $entries=@()
 try{
@@ -55,8 +60,7 @@ try{
   if($rel.EndsWith('/')){continue}
   if($rel -match '(?i)(^|/)(?:runtime|node_modules|credentials|test-runtime|\.git)(/|$)' -or
     $rel -match '(?i)(^|/)(?:profile\.local\.yaml|allowed-root\.txt|access-mode\.txt|versions\.json|instance\.local\.json|.*\.dpapi|.*\.env)$'){throw 'PRIVATE_PATH_IN_UPDATE'}
-  if($rel -match '^transports/gemini/' -or
-     $rel -notmatch '^(?:GUI/|engine/(?:upstream/|ripgrep/|ripgrep-LICENSE$|stdio\.mjs$|LocalDC\.ps1$)|management/(?:[A-Za-z0-9.-]+\.ps1$|versions\.example\.json$)|transports/openai/|scripts/|docs/|README(?:\.zh-CN)?\.md$|LICENSE$|SECURITY\.md$|THIRD_PARTY_NOTICES\.md$|(?:B7-RC-MANIFEST|LDC-RELEASE-MANIFEST)\.json$|(?:Setup|Start|Migrate|Update|LDC-Manager)[A-Za-z0-9-]*\.cmd$)'){
+  if($rel -notmatch '^(?:GUI/|engine/(?:upstream/|ripgrep/|ripgrep-LICENSE$|stdio\.mjs$|LocalDC\.ps1$)|management/(?:[A-Za-z0-9.-]+\.ps1$|versions\.example\.json$)|transports/openai/|transports/gemini/(?:[A-Za-z0-9_-]+\.mjs|(?:package|package-lock|manifest)\.json)|scripts/|docs/|README(?:\.zh-CN)?\.md$|LICENSE$|SECURITY\.md$|THIRD_PARTY_NOTICES\.md$|(?:B7-RC-MANIFEST|LDC-RELEASE-MANIFEST)\.json$|(?:Setup|Start|Migrate|Update|LDC-Manager)[A-Za-z0-9-]*\.cmd$)'){
    throw ('UNEXPECTED_UPDATE_PATH: '+$rel)
   }
   if(!$seen.Add($rel)){throw 'DUPLICATE_ENTRY'}
@@ -89,8 +93,10 @@ try{
    $row.sha256=Sha $tmp
   }
   $publicManifest=Join-Path $stage 'LDC-RELEASE-MANIFEST.json'
-  if((Test-Path -LiteralPath $publicManifest) -and
-     ([IO.File]::ReadAllText($publicManifest)|ConvertFrom-Json).version -eq '1.1.1'){
+  $releaseVersion=if(Test-Path -LiteralPath $publicManifest){
+    [string](([IO.File]::ReadAllText($publicManifest)|ConvertFrom-Json).version)
+  }else{''}
+  if($releaseVersion -in @('1.1.1','1.2.0')){
    $rel='management/versions.json'
    $registry=Resolve-Relative $target $rel
    if(!(Test-Path -LiteralPath $registry -PathType Leaf)){throw 'VERSION_REGISTRY_MISSING'}
@@ -99,8 +105,8 @@ try{
    if($p6.Count -ne 1 -or $p6[0].directory -ne 'engine' -or $p6[0].launcher -ne 'LocalDC.ps1'){
     throw 'UNSUPPORTED_VERSION_REGISTRY'
    }
-   $p6[0].label='Local DC v1.1.1'
-   $p6[0].status='Windows GUI 稳定版'
+   $p6[0].label='Local DC v'+$releaseVersion
+   $p6[0].status=if($releaseVersion -eq '1.2.0'){'Windows GUI 双端版'}else{'Windows GUI 稳定版'}
    $tmp=Resolve-Relative $stage $rel
    [IO.File]::WriteAllText($tmp,($settings|ConvertTo-Json -Depth 20),[Text.UTF8Encoding]::new($false))
    $entries+=[pscustomobject]@{entry=$null;rel=$rel;sha256=(Sha $tmp)}
