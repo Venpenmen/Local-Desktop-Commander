@@ -144,6 +144,16 @@ public partial class MainWindow
         activityCenter.IsAdvancedMode = !activityCenter.IsAdvancedMode;
     }
 
+    private void ActivityViewToggle_Click(object sender, RoutedEventArgs e)
+    {
+        activityCenter.IsTimelineView = !activityCenter.IsTimelineView;
+    }
+
+    private void ActivityEngineToggle_Click(object sender, RoutedEventArgs e)
+    {
+        activityCenter.IsEnginePanelExpanded = !activityCenter.IsEnginePanelExpanded;
+    }
+
     private void ActivityFilterByExecutionTag_Click(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement fe && fe.Tag is string execId && !string.IsNullOrWhiteSpace(execId))

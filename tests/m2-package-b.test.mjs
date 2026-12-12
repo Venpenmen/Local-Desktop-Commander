@@ -166,6 +166,10 @@ async function main() {
     assert.equal(obsMod.sanitizeShellExecutableName('"/opt/internal/bin/zsh"'), 'zsh');
     assert.equal(obsMod.sanitizeShellExecutableName('   '), null);
     assert.equal(obsMod.sanitizeShellExecutableName('..'), null);
+    assert.equal(obsMod.sanitizeShellExecutableName('C:\\tools\\bad\x07shell.exe'), null);
+    assert.equal(obsMod.sanitizeShellExecutableName('/usr/bin/ansi\x1b[31msh'), null);
+    assert.equal(obsMod.sanitizeShellExecutableName('/usr/bin/del\x7fsh'), null);
+    assert.equal(obsMod.sanitizeShellExecutableName('tab\tshell.exe'), null);
 
     const shellStateDir = path.join(tempBase, 'shell-privacy-state');
     await fs.mkdir(shellStateDir, { recursive: true });

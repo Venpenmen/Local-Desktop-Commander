@@ -159,7 +159,7 @@ export function sanitizeShellExecutableName(rawShell: unknown): string | null {
   if (!trimmed) return null;
   const segments = trimmed.split(/[\\/]+/).filter(Boolean);
   const candidate = segments.length > 0 ? segments[segments.length - 1] : trimmed;
-  if (!candidate || candidate === '.' || candidate === '..' || /[\r\n\0]/.test(candidate)) {
+  if (!candidate || candidate === '.' || candidate === '..' || /[\x00-\x1f\x7f]/.test(candidate)) {
     return null;
   }
   return candidate.length > 64 ? candidate.slice(0, 64) : candidate;

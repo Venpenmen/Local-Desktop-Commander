@@ -139,10 +139,20 @@ if (m2Only)
         Require(!prefCenter1.IsAdvancedMode && prefCenter1.ModeLabel == "简洁模式",
             "M2 Package A defaults to simple mode");
         prefCenter1.IsAdvancedMode = true;
+        Require(prefCenter1.IsTimelineView && !prefCenter1.IsCardView && prefCenter1.ViewToggleText == "切换卡片视图",
+            "M2 defaults to compact timeline view");
+        prefCenter1.IsTimelineView = false;
         var prefCenter2 = new M2ActivityCenter();
         prefCenter2.BindPreferences(prefPath);
         Require(prefCenter2.IsAdvancedMode && prefCenter2.ModeLabel == "高级模式",
             "M2 Package A persists advanced mode preference independently");
+        Require(!prefCenter2.IsTimelineView && prefCenter2.IsCardView && prefCenter2.ViewToggleText == "切换时间线视图",
+            "M2 persists timeline/card view preference alongside advanced mode");
+        Require(!prefCenter2.IsEnginePanelExpanded && prefCenter2.EngineToggleText == "展开 ▼",
+            "M2 advanced engine status panel defaults to collapsed to preserve small-window list space");
+        prefCenter2.IsEnginePanelExpanded = true;
+        Require(prefCenter2.IsEnginePanelExpanded && prefCenter2.EngineToggleText == "收起 ▲",
+            "M2 advanced engine status panel toggles expand/collapse cleanly");
 
         // 6. Package A: Whitelist tool classification & fine-grained failure/block categories
         Require(M2ActivityCenter.ClassifyTool("read_file") == "只读" &&

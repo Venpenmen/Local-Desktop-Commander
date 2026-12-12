@@ -12,6 +12,7 @@ namespace LocalDC.Gui;
 public sealed class GuiUserPreferences
 {
     public bool ActivityAdvancedMode { get; set; }
+    public bool ActivityTimelineView { get; set; } = true;
 
     public static string DefaultPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -166,7 +167,27 @@ public sealed class ActivityRow
     };
 
     public string StartedLocal => StartedUtc == default ? "时间未知" : StartedUtc.ToLocalTime().ToString("MM-dd HH:mm:ss");
+    public string StartedTimeOnly => StartedUtc == default ? "--:--:--" : StartedUtc.ToLocalTime().ToString("HH:mm:ss");
     public string DurationText => DurationMs is null ? "—" : DurationMs < 1000 ? $"{DurationMs} ms" : $"{DurationMs / 1000.0:0.00} s";
+    public string StatusTone => EffectiveStatus switch
+    {
+        "completed" => "success",
+        "running" => "running",
+        "waiting_input" => "warning",
+        "failed" or "rejected" => "danger",
+        "cancelled" or "aborted" or "terminated" or "interrupted" => "warning",
+        _ => "muted"
+    };
+    public string TimelineSummary
+    {
+        get
+        {
+            if (HasError) return ErrorSummary;
+            if (!string.IsNullOrWhiteSpace(TargetSummary) && TargetSummary != "—") return TargetSummary;
+            if (!string.IsNullOrWhiteSpace(ArgSummary) && ArgSummary != "—") return ArgSummary;
+            return OperationCategory;
+        }
+    }
     public string CardHeader => $"{ProviderLabel} · {OperationCategory}";
     public string CardTarget => TargetSummary == "—" ? ToolName : TargetSummary;
     public string CardMeta => $"{StartedLocal} · {DurationText} · {ToolName}";
@@ -259,6 +280,8 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
     private string search = "";
     private bool autoRefresh = true;
     private bool isAdvancedMode;
+    private bool isTimelineView = true;
+    private bool isEnginePanelExpanded;
     private string statusText = "尚未读取调用观测数据";
     private ActivityRow? selectedRow;
     private int activeRequestsCount;
@@ -300,12 +323,49 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
             Notify(nameof(ModeLabel));
             Notify(nameof(ModeToggleText));
             if (preferencesPath is not null)
-                GuiUserPreferences.Save(new GuiUserPreferences { ActivityAdvancedMode = isAdvancedMode }, preferencesPath);
+                SavePreferences();
         }
     }
     public bool IsSimpleMode => !isAdvancedMode;
     public string ModeLabel => isAdvancedMode ? "高级模式" : "简洁模式";
     public string ModeToggleText => isAdvancedMode ? "切换到简洁模式" : "切换到高级模式";
+    public bool IsTimelineView
+    {
+        get => isTimelineView;
+        set
+        {
+            if (isTimelineView == value) return;
+            isTimelineView = value;
+            Notify();
+            Notify(nameof(IsCardView));
+            Notify(nameof(ViewToggleText));
+            if (preferencesPath is not null)
+                SavePreferences();
+        }
+    }
+    public bool IsCardView => !isTimelineView;
+    public string ViewToggleText => isTimelineView ? "切换卡片视图" : "切换时间线视图";
+    public bool IsEnginePanelExpanded
+    {
+        get => isEnginePanelExpanded;
+        set
+        {
+            if (isEnginePanelExpanded == value) return;
+            isEnginePanelExpanded = value;
+            Notify();
+            Notify(nameof(EngineToggleText));
+        }
+    }
+    public string EngineToggleText => isEnginePanelExpanded ? "收起 ▲" : "展开 ▼";
+    public string EngineSummaryLine
+    {
+        get
+        {
+            var alive = Engines.Count(e => e.EngineState == "alive");
+            if (Engines.Count == 0 && EngineEvents.Count == 0) return "暂无活跃引擎快照";
+            return $"运行中 {alive} / 共 {Engines.Count} 个引擎 · {EngineEvents.Count} 条启停记录";
+        }
+    }
     public bool HasEngines => Engines.Count > 0;
     public bool HasEngineEvents => EngineEvents.Count > 0;
     public string EngineEventsText => string.Join(Environment.NewLine, EngineEvents.Select(e => e.Display));
@@ -324,15 +384,29 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
         $"{r.StartedLocal} [{r.ProviderLabel}] {r.ToolName} ({r.StatusBadge}) {r.DurationText} req={r.RequestId}" +
         (string.IsNullOrWhiteSpace(r.ErrorSummary) ? "" : $" err={r.ErrorSummary}")));
 
+    private void SavePreferences()
+    {
+        if (preferencesPath is null) return;
+        GuiUserPreferences.Save(new GuiUserPreferences
+        {
+            ActivityAdvancedMode = isAdvancedMode,
+            ActivityTimelineView = isTimelineView
+        }, preferencesPath);
+    }
+
     public void BindPreferences(string? path = null)
     {
         preferencesPath = string.IsNullOrWhiteSpace(path) ? GuiUserPreferences.DefaultPath : path;
         var prefs = GuiUserPreferences.Load(preferencesPath);
         isAdvancedMode = prefs.ActivityAdvancedMode;
+        isTimelineView = prefs.ActivityTimelineView;
         Notify(nameof(IsAdvancedMode));
         Notify(nameof(IsSimpleMode));
         Notify(nameof(ModeLabel));
         Notify(nameof(ModeToggleText));
+        Notify(nameof(IsTimelineView));
+        Notify(nameof(IsCardView));
+        Notify(nameof(ViewToggleText));
     }
 
     public void FilterByExecution(string? execId) => ExecutionFilter = execId ?? "";
@@ -939,6 +1013,7 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
         Notify(nameof(Rows));
         Notify(nameof(Engines));
         Notify(nameof(HasEngines));
+        Notify(nameof(EngineSummaryLine));
         Notify(nameof(HasNoMatches));
         Notify(nameof(TotalCount));
         Notify(nameof(ExportText));
