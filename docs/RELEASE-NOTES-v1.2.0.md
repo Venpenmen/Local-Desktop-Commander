@@ -13,7 +13,7 @@
 
 - 完整 Windows x64 候选包含 GUI、共享管理核心、OpenAI 适配器、Gemini 生产模块及双方各自锁定的 npm 清单，不包含 node_modules、访问目录、运行状态、DPAPI 凭据或 OAuth 授权文件。
 - 新装运行 `Setup-LDC-GUI.cmd`。除原 MCP Engine 生产依赖外，安装器会通过 `transports/gemini/package-lock.json` 执行锁定的 Gemini 生产依赖安装；需具备 Node.js 20+ 与可用的 npm 依赖源（ZIP 本身不捆绑 npm 模块）。
-- 从 v1.1.1 更新前，必须停止**目标安装**的 ChatGPT/Gemini 通道及其 GUI。以独立渠道取得的可信 SHA-256 校验发行 ZIP，再执行 `Update-LDC-GUI.cmd`。升级器不复制或覆盖运行目录和已有凭据；备份旧版文件并支持失败恢复。
+- **从 v1.1.1 原位升级必须使用新包的升级入口。** 旧版自带 `Update-LDC-GUI.cmd` 无法识别新增的 Gemini 模块，已在隔离验收中确认拒绝。停止目标安装的 ChatGPT/Gemini 通道及 GUI，解压 v1.2.0 ZIP 后，从**新包根目录**运行 `Upgrade-Existing-LDC-GUI.cmd`，输入旧安装目录、原版 ZIP 路径和发行方独立公布的可信 SHA-256；它调用新包自带更新器，核验 SHA、运行进程与目标目录，交互确认后备份并执行受控升级。不要运行旧版目录中的更新器。
 - **首次从 v1.1.1 升级为 v1.2.0 后，再运行一次 `Setup-LDC-GUI.cmd`** 安装 Gemini 运行依赖，之后使用 `Start-LDC-GUI.cmd`。无需重输现有 ChatGPT Tunnel ID/Runtime Key；Gemini 仍需单独配置授权根、OAuth 与其使用的公网隧道凭据。
 - 旧版维护入口、管理 API v1、原有离线更新/回滚机制继续保留。软件升级不同于 GUI 内部管理的 B5 引擎版本激活。运行中升级和生产替换必须在单独授权窗口进行。
 

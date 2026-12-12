@@ -60,7 +60,7 @@ try{
   if($rel.EndsWith('/')){continue}
   if($rel -match '(?i)(^|/)(?:runtime|node_modules|credentials|test-runtime|\.git)(/|$)' -or
     $rel -match '(?i)(^|/)(?:profile\.local\.yaml|allowed-root\.txt|access-mode\.txt|versions\.json|instance\.local\.json|.*\.dpapi|.*\.env)$'){throw 'PRIVATE_PATH_IN_UPDATE'}
-  if($rel -notmatch '^(?:GUI/|engine/(?:upstream/|ripgrep/|ripgrep-LICENSE$|stdio\.mjs$|LocalDC\.ps1$)|management/(?:[A-Za-z0-9.-]+\.ps1$|versions\.example\.json$)|transports/openai/|transports/gemini/(?:[A-Za-z0-9_-]+\.mjs|(?:package|package-lock|manifest)\.json)|scripts/|docs/|README(?:\.zh-CN)?\.md$|LICENSE$|SECURITY\.md$|THIRD_PARTY_NOTICES\.md$|(?:B7-RC-MANIFEST|LDC-RELEASE-MANIFEST)\.json$|(?:Setup|Start|Migrate|Update|LDC-Manager)[A-Za-z0-9-]*\.cmd$)'){
+  if($rel -notmatch '^(?:GUI/|engine/(?:upstream/|ripgrep/|ripgrep-LICENSE$|stdio\.mjs$|LocalDC\.ps1$)|management/(?:[A-Za-z0-9.-]+\.ps1$|versions\.example\.json$)|transports/openai/|transports/gemini/(?:[A-Za-z0-9_-]+\.mjs|(?:package|package-lock|manifest)\.json)|scripts/|docs/|README(?:\.zh-CN)?\.md$|LICENSE$|SECURITY\.md$|THIRD_PARTY_NOTICES\.md$|(?:B7-RC-MANIFEST|LDC-RELEASE-MANIFEST)\.json$|(?:Setup|Start|Migrate|Update|Upgrade-Existing|LDC-Manager)[A-Za-z0-9-]*\.cmd$)'){
    throw ('UNEXPECTED_UPDATE_PATH: '+$rel)
   }
   if(!$seen.Add($rel)){throw 'DUPLICATE_ENTRY'}

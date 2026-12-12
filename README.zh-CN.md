@@ -15,11 +15,11 @@
 
 **版本说明：** 发行候选软件版本为 **v1.2.0**；默认内置 MCP 引擎仍使用管理注册 ID `p6`，不能将它误认为新软件版本或第二个引擎。已有软件稳定版为 v1.1.1。
 
-**软件更新：** 停止目标安装的 ChatGPT/Gemini 通道并关闭 GUI，取得正式发行 ZIP 及独立可信的 SHA-256 后，双击 `Update-LDC-GUI.cmd`。升级保留运行配置、DPAPI 凭据和工作区并备份旧文件；**升级至 v1.2.0 后须再运行一次 `Setup-LDC-GUI.cmd` 安装独立的 Gemini 锁定生产依赖**，而后使用 `Start-LDC-GUI.cmd`。若依赖尚未安装，Start 会明确拒绝。正式发行前不要拿预览包覆盖正式 v1.1.1。
+**从 v1.1.1 升级：** 旧版自带 `Update-LDC-GUI.cmd` 不支持新增加的 Gemini 文件。先停止目标 ChatGPT/Gemini 通道并关闭 GUI，取得候选 ZIP 及独立可信的 SHA-256，**解压新候选包，从新包根目录运行 `Upgrade-Existing-LDC-GUI.cmd`**，指定旧安装目录、原 ZIP 与可信哈希。升级保留运行配置、DPAPI 凭据和工作区并备份旧文件；**升级后在目标安装中再运行一次 `Setup-LDC-GUI.cmd` 安装 Gemini 锁定生产依赖**，然后使用 `Start-LDC-GUI.cmd`。当前仍是候选版，不要替换正式 v1.1.1。
 
 Gemini 网页接入在 GUI 中独立设置授权根与 Files/Terminal、Restricted/Full，按需配置 OAuth 和 Cloudflare Named/ngrok 等公网隧道；不复用 ChatGPT Runtime Key，亦不会自动生成新的 Gemini OAuth 授权。调用观测支持只读脱敏时间线/卡片视图和双端同屏，不记录 AI 隐藏思考链。参见 [v1.2.0 候选发行说明](docs/RELEASE-NOTES-v1.2.0.md)。
 
-`LDC-Manager.cmd` 是故障恢复和维护时使用的 PowerShell TUI 备用入口。普通用户只需使用以上五个主入口；`scripts/` 内其余文件属于底层实现和诊断工具，无需手动执行。
+`LDC-Manager.cmd` 是故障恢复和维护时使用的 PowerShell TUI 备用入口。普通日常使用原有五个主入口；从 v1.1.1 升级时另用新包提供的 `Upgrade-Existing-LDC-GUI.cmd`。`scripts/` 内其余文件属于底层实现和诊断工具，无需手动执行。
 
 文件模式提供 14 项工具；终端模式额外提供 7 项工具，命令使用当前 Windows 用户权限。文件工具的授权目录限制不构成终端沙箱。不要分享 Runtime Key，也不要把密钥放入命令行参数、压缩包或代码仓库。
 

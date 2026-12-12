@@ -58,6 +58,10 @@ foreach($cmd in @('Setup-LDC-GUI.cmd','Start-LDC-GUI.cmd','LDC-Manager.cmd','Mig
 }
 if($CandidateId -eq 'LDC-v1.1.1-Windows-x64'){Add-File 'docs/RELEASE-NOTES-v1.1.1.md'}
 if($CandidateId -eq 'LDC-v1.2.0-Windows-x64'){
+    $upgradeLauncher=Join-Path $PSScriptRoot 'Upgrade-Existing-LDC-GUI.cmd'
+    [IO.File]::Copy($upgradeLauncher,(Join-Path $stage 'Upgrade-Existing-LDC-GUI.cmd'),$false)
+}
+if($CandidateId -eq 'LDC-v1.2.0-Windows-x64'){
     # Gemini's production runtime is shipped as locked source, never as live runtime/credentials.
     foreach($rel in @('transports/gemini/package.json','transports/gemini/package-lock.json',
         'transports/gemini/manifest.json','docs/RELEASE-NOTES-v1.2.0.md',

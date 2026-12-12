@@ -15,11 +15,11 @@ Local Windows file and terminal tools for MCP clients. **v1.2.0 is a release can
 
 **The candidate software version is 1.2.0**, distinct from the preserved MCP engine registry ID `p6`. The last stable installed version remains v1.1.1 until the release gate is completed.
 
-`Update-LDC-GUI.cmd` upgrades only a stopped installation from a trusted ZIP and SHA-256, preserving per-instance runtime configuration and backups. Before upgrading to v1.2.0, stop **both** ChatGPT and Gemini channels and close the GUI. **Run `Setup-LDC-GUI.cmd` once after the upgrade** to install Gemini's separate locked npm production dependencies, then use Start. Do not replace the live v1.1.1 installation with an unapproved candidate. This software upgrade is separate from B5 managed engine activation.
+**Upgrading an existing v1.1.1 installation:** Its original `Update-LDC-GUI.cmd` does not accept the new Gemini transport files. Stop both channels and close the target GUI, verify the v1.2.0 release ZIP using the independently published SHA-256, extract the new package, and run **`Upgrade-Existing-LDC-GUI.cmd` from the new package root**. Supply the old installation folder, original ZIP, and trusted hash. The new updater preserves runtime configuration and backups. **Run `Setup-LDC-GUI.cmd` in the upgraded target once** to install Gemini's locked npm production dependencies, then start normally. Do not replace the live stable installation with an unapproved candidate. Software upgrade is separate from B5 managed engine activation.
 
 Configure Gemini's independent authorized root, tool/access modes, OAuth, and selected public tunnel in the GUI; this does not reuse the ChatGPT Runtime Key or grant Gemini access automatically. The read-only activity page shows a redacted multi-provider timeline or cards, not hidden reasoning. See the [v1.2.0 release candidate notes](docs/RELEASE-NOTES-v1.2.0.md).
 
-`LDC-Manager.cmd` opens the PowerShell TUI as a recovery/maintenance alternative. Files under `scripts/` are implementation and diagnostic helpers; ordinary users should use the five entrypoints above.
+`LDC-Manager.cmd` opens the PowerShell TUI as a recovery/maintenance alternative. Files under `scripts/` are implementation and diagnostic helpers; ordinary users should use the five normal entrypoints above; upgrades from v1.1.1 additionally use the new package's `Upgrade-Existing-LDC-GUI.cmd`.
 
 File mode exposes 14 tools. Terminal mode adds seven tools; commands run as the current Windows user. The file-tool directory restriction does not sandbox terminal commands. Do not share Runtime Keys or place them in command-line arguments, archives, or repositories.
 
