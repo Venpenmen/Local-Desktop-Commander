@@ -2,43 +2,60 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
-## What is Local Desktop Commander?
+Local Desktop Commander (LDC) connects ChatGPT and Gemini to Windows file and terminal tools through MCP (Model Context Protocol). Read projects, edit files, run commands and tests from AI conversations, and inspect tool activity in the GUI. Tools execute on your computer; requested file contents and command results are returned to the AI client.
 
-Local Desktop Commander (LDC) is a self-hosted Windows MCP runtime that lets compatible AI clients work with files and command-line tools on the Windows machine where LDC is installed. It acts as a local execution bridge: tool operations run on the user's computer under the current Windows account, while MCP transports connect the local runtime to supported clients. LDC is not a cloud file-storage service; the files and processes it operates on remain on the host machine.
+## Features
 
-- **File and terminal tools:** Files mode provides 14 MCP tools for browsing, reading, writing, and managing files. Terminal mode adds seven command-execution tools, for 21 tools in total. Restricted file access confines file tools to a configured authorized directory; Full file access can reach local drives subject to Windows permissions. Terminal commands always run with the current Windows user's permissions and are not sandboxed by the file-root restriction.
-- **Two independently managed AI channels:** v1.2.0 brings ChatGPT through the OpenAI Tunnel and Gemini Web MCP into one Windows GUI. Each channel keeps its own runtime state, authorized root, tool and file-access modes, and connection credentials. Standard MCP stdio remains available.
-- **Flexible connectivity:** The OpenAI channel uses its existing tunnel integration. Gemini can use a configured Cloudflare Named, Cloudflare Quick, ngrok, or external HTTPS transport. Gemini also supports an optional per-instance local HTTP proxy for outbound requests.
-- **Local operations and diagnostics:** The WPF management GUI and shared management core handle setup, start/stop/restart, configuration, credentials, upgrades, and recovery. The read-only activity view presents redacted tool-call metadata and background execution status across channels; it does not expose file contents, credentials, or hidden model reasoning.
+- **File and terminal tools:** Files mode exposes 14 tools. Terminal adds seven command and process tools, for 21 in total.
+- **Independent permissions:** Restricted limits file tools to an authorized directory; Full allows access across local drives subject to Windows permissions.
+- **Two clients, one GUI:** Manage ChatGPT (OpenAI Secure MCP Tunnel) and Gemini Web MCP with independent roots, tool modes, credentials, proxies and runtime states. Standard MCP stdio remains available.
+- **Connectivity:** ChatGPT uses the official OpenAI tunnel. Gemini supports Cloudflare Named, ngrok, Cloudflare Quick and External HTTPS.
+- **Management and activity:** The WPF GUI provides lifecycle controls, configuration, diagnostics and a read-only redacted activity timeline or cards, without hidden model reasoning.
 
-LDC is intended for users who want AI-assisted work against their own Windows environment while retaining control of the local runtime, permissions, and client connections.
-Local Windows file and terminal tools for MCP clients. **v1.2.0 is the dual-client stable release**. It integrates ChatGPT over the OpenAI Tunnel, Gemini Web MCP support, and a unified read-only WPF activity timeline. Both channels retain independent configuration and workspace permissions; stdio remains supported.
+## Quick start
 
-## Install and use
+Download the [latest stable Windows x64 release](https://github.com/Venpenmen/Local-Desktop-Commander/releases/latest). You need Windows x64, [Node.js](https://nodejs.org/en/download/) 20 or newer (prefer a supported LTS), npm dependency access and an AI account eligible for custom MCP apps. The self-contained GUI requires no separate .NET runtime.
 
-1. Verify the downloaded ZIP with the publisher's independently obtained SHA-256, then extract it to a normal directory outside Git worktrees.
-2. Install Node.js 20 or newer if it is not already installed.
-3. **New installation:** double-click `Setup-LDC-GUI.cmd`. It checks the package and runtime, installs locked production dependencies when needed, initializes the instance, and checks only immediate sibling folders for one unambiguous v1.0.0/v1.0.1 installation. If found, it asks whether to migrate; otherwise it guides you through choosing an authorized directory, entering your own Tunnel ID, and selecting Files or Terminal as the default tool mode (file access defaults to Restricted). The GUI then opens.
-4. In GUI → Runtime Settings → Credentials, securely enter the Runtime Key. The key is protected with Windows DPAPI for the current Windows account. Start the service from the GUI.
-5. **Everyday use:** double-click `Start-LDC-GUI.cmd`. It checks that setup is complete and avoids opening a duplicate GUI for the same installation. Re-running Setup also preserves existing configuration and avoids a second window.
-6. **Upgrade from v1.0.0/v1.0.1:** stop only the old instance, then double-click `Migrate-LDC-GUI.cmd` and enter the old installation directory when prompted. The migration entrypoint prepares the new runtime automatically; you do not need to run Setup first or create another Tunnel ID. The old installation and encrypted credential source are retained. Verify the new installation before retiring the old one.
+| Client or requirement | What to prepare | Guide |
+| --- | --- | --- |
+| ChatGPT | OpenAI Tunnel ID and Runtime Key; no public domain | [ChatGPT setup](docs/setup-chatgpt.md) |
+| Gemini | Public HTTPS endpoint, tunnel credentials and OAuth | [Gemini setup](docs/setup-gemini.md) |
+| Fixed Gemini hostname | A domain manageable in Cloudflare | [Domains, DNS and subdomains](docs/setup-domain.md) |
 
-**The software version is 1.2.0**, distinct from the preserved MCP engine registry ID `p6`.
+In v1.2.0 initial Setup still requires an existing OpenAI Tunnel ID, even for Gemini-focused installations. Read the quick-start limitation. After setup, channels can operate independently.
 
-**Upgrading an existing v1.1.1 installation:** Its original `Update-LDC-GUI.cmd` does not accept the new Gemini transport files. Stop both channels and close the target GUI, verify the v1.2.0 release ZIP using the independently published SHA-256, extract the new package, and run **`Upgrade-Existing-LDC-GUI.cmd` from the new package root**. Supply the old installation folder, original ZIP, and trusted hash. The new updater preserves runtime configuration and backups. **Run `Setup-LDC-GUI.cmd` in the upgraded target once** to install Gemini's locked npm production dependencies, then start normally. Software upgrade is separate from B5 managed engine activation.
+1. Follow the [quick-start guide](docs/quick-start.md) to prepare a workspace, verify the ZIP and extract it outside Git worktrees.
+2. Run `Setup-LDC-GUI.cmd`. Choose an authorized folder, enter the Tunnel ID and select a tool mode.
+3. Follow the client guide to configure credentials, start its channel and connect the app.
+4. Verify actual file operations. Run `Start-LDC-GUI.cmd` for daily use; closing the GUI leaves services running.
 
-Configure Gemini's independent authorized root, tool/access modes, OAuth, and selected public tunnel in the GUI; this does not reuse the ChatGPT Runtime Key or grant Gemini access automatically. Gemini's optional local HTTP proxy is saved per instance and loaded on restart. It requires Node.js with `http.setGlobalProxyFromEnv`; update the setting and restart Gemini after a proxy port change. Automatic proxy discovery is not included. The read-only activity page shows a redacted multi-provider timeline or cards, not hidden reasoning. See the [v1.2.0 release notes](docs/RELEASE-NOTES-v1.2.0.md).
+Start with Files + Restricted. **Terminal commands run as the current Windows user, not within a file-root sandbox.** Enter secrets only in the local credential field; never send them to AI conversations or commit them.
 
-`LDC-Manager.cmd` opens the PowerShell TUI as a recovery/maintenance alternative. Files under `scripts/` are implementation and diagnostic helpers; ordinary users should use the five normal entrypoints above; upgrades from v1.1.1 additionally use the new package's `Upgrade-Existing-LDC-GUI.cmd`.
+## Migration and upgrades
 
-File mode exposes 14 tools. Terminal mode adds seven tools; commands run as the current Windows user. The file-tool directory restriction does not sandbox terminal commands. Do not share Runtime Keys or place them in command-line arguments, archives, or repositories.
+- **v1.0.0/v1.0.1:** Stop the old instance and run the new package's `Migrate-LDC-GUI.cmd`. The old installation and encrypted credential source are retained.
+- **v1.1.1 → v1.2.0:** Stop the target channels and GUI, verify and extract the new ZIP, then run `Upgrade-Existing-LDC-GUI.cmd` from the new package. Supply the old directory, original ZIP and trusted SHA-256. Run `Setup-LDC-GUI.cmd` once in the upgraded target to install locked Gemini dependencies, then start. Do not use the v1.1.1 updater for this transition.
+- **Maintenance:** `LDC-Manager.cmd` is the fallback TUI; `Update-LDC-GUI.cmd` handles compatible offline updates. The application version is distinct from the built-in engine ID `p6`. GUI release checking is read-only.
+
+See [quick start](docs/quick-start.md) and the [technical installation guide](docs/b7-installation.md).
+
+## Documentation
+
+| Guide | Contents |
+| --- | --- |
+| [Quick start](docs/quick-start.md) | Installation, permissions, first call, upgrades |
+| [ChatGPT setup](docs/setup-chatgpt.md) | Platform access, Tunnel ID, Runtime Key, plugin |
+| [Domains and DNS](docs/setup-domain.md) | Free-domain registration, nameservers, Cloudflare |
+| [Gemini setup](docs/setup-gemini.md) | Named Tunnel, connector, OAuth, proxy and alternatives |
+| [Troubleshooting](docs/troubleshooting-user.md) | Installation, networks, discovery, authorization and upgrades |
+| [GUI usage (Chinese)](docs/gui-usage.md) | Controls and technical background |
 
 ## Known limitations
 
-Network conditions can cause transient HTTPS failures. Local health or a local tool catalog is not proof of a successful official-client call. Gemini proxy changes require updating its saved setting and restarting Gemini; automatic discovery and TUN adaptation are planned separately.
+Client eligibility depends on account and workspace. Network changes can disrupt HTTPS or tunnel connectivity. Gemini's optional HTTP proxy requires Node.js with `http.setGlobalProxyFromEnv`; update its address and restart Gemini after a port change. Cloudflare Quick hostnames change and do not support SSE. In-app updates, automatic proxy discovery and TUN/Fake-IP adaptation are planned in the [roadmap](ROADMAP.md), not delivered in v1.2.0.
 
-## Developer resources
+## Development and license
 
-Build and test helpers are under `scripts/`. See [GUI installation and migration](docs/b7-installation.md), [GUI usage](docs/gui-usage.md), [management API v1](docs/management-api.md), [transport contracts](docs/transport-extensions.md), [security](SECURITY.md), and [third-party notices](THIRD_PARTY_NOTICES.md).
+See [release notes](docs/RELEASE-NOTES-v1.2.0.md), [tool catalog](docs/tools.md), [management API](docs/management-api.md), [transport contracts](docs/transport-extensions.md), [security](SECURITY.md) and [third-party notices](THIRD_PARTY_NOTICES.md). Build and test helpers are in `scripts/`.
 
 LDC original code is MIT-licensed, copyright 2026 Venpenmen. Upstream and third-party notices are retained.
