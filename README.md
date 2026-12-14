@@ -2,6 +2,16 @@
 
 **English** · [简体中文](README.zh-CN.md)
 
+## What is Local Desktop Commander?
+
+Local Desktop Commander (LDC) is a self-hosted Windows MCP runtime that lets compatible AI clients work with files and command-line tools on the Windows machine where LDC is installed. It acts as a local execution bridge: tool operations run on the user's computer under the current Windows account, while MCP transports connect the local runtime to supported clients. LDC is not a cloud file-storage service; the files and processes it operates on remain on the host machine.
+
+- **File and terminal tools:** Files mode provides 14 MCP tools for browsing, reading, writing, and managing files. Terminal mode adds seven command-execution tools, for 21 tools in total. Restricted file access confines file tools to a configured authorized directory; Full file access can reach local drives subject to Windows permissions. Terminal commands always run with the current Windows user's permissions and are not sandboxed by the file-root restriction.
+- **Two independently managed AI channels:** v1.2.0 brings ChatGPT through the OpenAI Tunnel and Gemini Web MCP into one Windows GUI. Each channel keeps its own runtime state, authorized root, tool and file-access modes, and connection credentials. Standard MCP stdio remains available.
+- **Flexible connectivity:** The OpenAI channel uses its existing tunnel integration. Gemini can use a configured Cloudflare Named, Cloudflare Quick, ngrok, or external HTTPS transport. Gemini also supports an optional per-instance local HTTP proxy for outbound requests.
+- **Local operations and diagnostics:** The WPF management GUI and shared management core handle setup, start/stop/restart, configuration, credentials, upgrades, and recovery. The read-only activity view presents redacted tool-call metadata and background execution status across channels; it does not expose file contents, credentials, or hidden model reasoning.
+
+LDC is intended for users who want AI-assisted work against their own Windows environment while retaining control of the local runtime, permissions, and client connections.
 Local Windows file and terminal tools for MCP clients. **v1.2.0 is the dual-client stable release**. It integrates ChatGPT over the OpenAI Tunnel, Gemini Web MCP support, and a unified read-only WPF activity timeline. Both channels retain independent configuration and workspace permissions; stdio remains supported.
 
 ## Install and use

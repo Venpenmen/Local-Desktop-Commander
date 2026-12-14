@@ -2,6 +2,16 @@
 
 [English](README.md) · **简体中文**
 
+## 工具介绍
+
+Local Desktop Commander（LDC）是一个部署在 Windows 本机的 MCP 工具运行时，为兼容的 AI 客户端提供受控的本地文件操作与终端执行能力。它充当 AI 客户端与本机 Windows 环境之间的执行桥梁：工具实际运行在安装 LDC 的电脑上，使用当前 Windows 用户身份及系统权限；客户端通过支持的 MCP 传输方式连接本地运行时。LDC 本身不是云盘，处理的文件和进程仍位于用户自己的电脑。
+
+- **文件与终端工具：** Files 模式提供 14 项 MCP 文件工具；Terminal 模式额外提供 7 项命令执行工具，共 21 项。Restricted 文件权限将文件工具限制在指定授权目录内；Full 允许文件工具访问本机盘符，但仍受 Windows 权限约束。终端命令始终使用当前 Windows 用户权限，不受文件授权根限制，也不构成沙箱。
+- **双客户端独立管理：** v1.2.0 在同一个 Windows GUI 中统一管理 ChatGPT（OpenAI Tunnel）与 Gemini Web MCP。两端分别维护运行状态、授权根目录、工具模式、文件权限和连接凭据，同时保留标准 MCP stdio 接入方式。
+- **灵活的连接方式：** ChatGPT 使用现有 OpenAI Tunnel 集成；Gemini 支持配置 Cloudflare Named、Cloudflare Quick、ngrok 或外部 HTTPS 通道，也可按实例配置可选的本机 HTTP 代理，用于 Gemini 出站请求。
+- **本地管理与调用观测：** WPF 管理 GUI 和共享管理核心负责初始化、启动/停止/重启、配置、凭据、升级及故障恢复。只读「调用观测」以脱敏方式展示双端工具调用元数据和后台执行状态，不展示文件正文、凭据或模型隐藏思考链。
+
+LDC 面向希望让 AI 助手协助处理本机 Windows 工作，同时保留对本地运行环境、文件权限和客户端连接方式控制权的用户。
 为 MCP 客户端提供 Windows 本地文件和终端工具。**v1.2.0 为双端稳定版**：在 v1.1.1 基础上集成 ChatGPT OpenAI Tunnel、Gemini Web MCP 通道与统一 WPF「调用观测」，继续保留标准 stdio。ChatGPT 与 Gemini 的文件根、权限和通道分别管理。
 
 ## 安装与使用
