@@ -1,6 +1,12 @@
 # Local DC v1.2.0 正式发行检查清单
 
-当前候选：RC3 rev3（2026-12-14，隔离工程验收通过，尚未正式发布）
+正式发行：v1.2.0（2026-12-14，R6.3 CLOSED；生产升级 HOLD）
+发行提交：`e7d5298d39f83241a341f4523f91e8fb8392492a`；正式 Tag：`v1.2.0`。
+正式 ZIP：`LDC-v1.2.0-Windows-x64.zip`，383 文件，72,252,372 字节。
+正式 SHA-256：`F621681E82FBD026D7F35C934BBE57A67CA47D3E0F556CD6F9A3788C7D0F2461`。
+[GitHub Release](https://github.com/Venpenmen/Local-Desktop-Commander/releases/tag/v1.2.0) 已公开为 Latest Stable；ZIP、SHA256SUMS 与逐文件清单均已远端实际下载并复核哈希。
+
+历史候选：RC3 rev3（2026-12-14，隔离工程验收通过）
 RC3 rev3 ZIP：`dist/RC3/rev3/LDC-v1.2.0-Windows-x64.zip`
 RC3 rev3 SHA-256：`2D52E0001D2BAF34C4EFFAB06B8DAF4BE6D2B7C63D4A29E5420B3C6D36FC1B96`
 逐文件清单：`dist/RC3/rev3/RC3-rev3-FILES.sha256`（383 项）
@@ -32,7 +38,8 @@ RC2 SHA-256：`FC2A2DF7F7E7577384B4DC710A1C3BF26DF794F615920CE1011205E2109B1A01`
 
 ## 正式发行门禁（R6.3 已授权）
 
-- [ ] 明确授权后核对远端、审查并提交预期修改。以实际发行提交重新构建并复核包、清单和最终 SHA，禁止将未提交候选当作正式提交产物。
+- [x] R6.3-B：预期修改提交并合入 develop/main；基于干净发行提交重新发布 GUI 与构建 stable ZIP，manifest sourceTreeDirty=false，383/383 文件及来源核验通过；定向升级入口 8/8、隔离更新器 11/11、两个稳定构建保护门禁通过。
+- [x] 正式 Tag、GitHub Release、公开资产及实际下载哈希已核对，历史版本保留。
 - [x] 用户已明确授权 Git 合并、正式 Tag 与 GitHub Release；实际发行结果以远端资产复核为准。
 - [ ] 用户另行明确授权正式 v1.1.1 环境升级；完成备份、回滚演练边界确认及生产验收。
 
@@ -43,4 +50,4 @@ RC2 SHA-256：`FC2A2DF7F7E7577384B4DC710A1C3BF26DF794F615920CE1011205E2109B1A01`
 - 不得将历史 L5 真机证据、RC2 本地 MCP 测试或本地 health/ready 状态冒称为本轮官方客户端公网验收。
 - R6.3 已授权正式合并、Tag 和 GitHub Release；生产替换仍须单独授权。
 
-当前结论：R5 CLOSED，R6.2 与 R6.2-P 工程验收 PASS。R6.3 已授权执行；正式生产操作 HOLD。
+当前结论：R5 CLOSED，R6.2 与 R6.2-P 工程验收 PASS。R6.3 CLOSED（正式公开发行与下载验收通过）；正式生产操作 HOLD。
