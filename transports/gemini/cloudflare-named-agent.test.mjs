@@ -48,6 +48,23 @@ test('C5-N exact OAuth metadata + 401 challenge required; redirects/HTML are rej
         status:200,headers:{'Content-Type':'application/json'}});
     return new Response('',{status:401,headers:{'WWW-Authenticate':'Bearer realm="mcp"'}});
   };
+  for(const stage of [0,1,2]){
+    let calls=0;
+    assert.equal(await verifyNamedPublic(issuer,{fetcher:async(url,options)=>{
+      assert.equal(options.redirect,'manual');
+      if(calls++===stage)throw new DOMException('timeout','TimeoutError');
+      return okay(url);
+    }}),true);
+    assert.equal(calls,4);
+  }
+  for(const [code,expected] of [['UND_ERR_CONNECT_TIMEOUT',2],['ECONNRESET',2],['CERT_HAS_EXPIRED',1]]){
+    let calls=0;
+    assert.equal(await verifyNamedPublic(issuer,{fetcher:async()=>{
+      calls++;
+      throw new Error('fetch failed',{cause:{code}});
+    }}),false);
+    assert.equal(calls,expected);
+  }
   assert.equal(await verifyNamedPublic(issuer,{fetcher:okay}),true);
   assert.equal(await verifyNamedPublic(issuer,{fetcher:async url=>{
     if(url.endsWith('/mcp'))return new Response('',{status:200});
@@ -134,7 +151,7 @@ test('C5-N real Windows ACL and signed bundled binary: no real token or network'
   try{
     const escaped=file.replaceAll("'","''");
     const result=execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',
-      "$a=Get-Acl -LiteralPath '"+escaped+"';[pscustomobject]@{Protected=$a.AreAccessRulesProtected;Count=@($a.Access).Count}|ConvertTo-Json -Compress"],
+      "$env:PSModulePath=$PSHOME+'\\Modules';$a=Get-Acl -LiteralPath '"+escaped+"';[pscustomobject]@{Protected=$a.AreAccessRulesProtected;Count=@($a.Access).Count}|ConvertTo-Json -Compress"],
       {encoding:'utf8',windowsHide:true});
     const acl=JSON.parse(result);assert.equal(acl.Protected,true);
     assert.equal(acl.Count,2);

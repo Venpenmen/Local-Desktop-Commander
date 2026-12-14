@@ -1,8 +1,8 @@
-# Local Desktop Commander v1.2.0 — Windows GUI 双端发行候选
+# Local Desktop Commander v1.2.0 — Windows GUI 双端稳定版
 
 [English](README.md) · **简体中文**
 
-为 MCP 客户端提供 Windows 本地文件和终端工具。**v1.2.0 当前处于发行准备阶段，尚未正式发布**：在 v1.1.1 基础上集成 ChatGPT OpenAI Tunnel、Gemini Web MCP 通道与统一 WPF「调用观测」，继续保留标准 stdio。ChatGPT 与 Gemini 的文件根、权限和通道分别管理。
+为 MCP 客户端提供 Windows 本地文件和终端工具。**v1.2.0 为双端稳定版**：在 v1.1.1 基础上集成 ChatGPT OpenAI Tunnel、Gemini Web MCP 通道与统一 WPF「调用观测」，继续保留标准 stdio。ChatGPT 与 Gemini 的文件根、权限和通道分别管理。
 
 ## 安装与使用
 
@@ -13,11 +13,11 @@
 5. **日常使用：** 双击 `Start-LDC-GUI.cmd`。程序检查初始化是否完整，并避免为同一安装重复打开 GUI。重复运行 Setup 也会保留已有配置，不会重复打开窗口。
 6. **从 v1.0.0/v1.0.1 迁移：** 先停止旧版对应实例，再双击 `Migrate-LDC-GUI.cmd`，按提示输入旧版安装目录。迁移入口会自动准备新版运行时，不需要先运行 Setup，也不会要求重新创建 Tunnel ID。旧版安装及加密凭据源会保留；确认新版正常工作后再决定是否退役旧版。
 
-**版本说明：** 发行候选软件版本为 **v1.2.0**；默认内置 MCP 引擎仍使用管理注册 ID `p6`，不能将它误认为新软件版本或第二个引擎。已有软件稳定版为 v1.1.1。
+**版本说明：** 软件版本为 **v1.2.0**；默认内置 MCP 引擎仍使用管理注册 ID `p6`，不能将它误认为新软件版本或第二个引擎。
 
-**从 v1.1.1 升级：** 旧版自带 `Update-LDC-GUI.cmd` 不支持新增加的 Gemini 文件。先停止目标 ChatGPT/Gemini 通道并关闭 GUI，取得候选 ZIP 及独立可信的 SHA-256，**解压新候选包，从新包根目录运行 `Upgrade-Existing-LDC-GUI.cmd`**，指定旧安装目录、原 ZIP 与可信哈希。升级保留运行配置、DPAPI 凭据和工作区并备份旧文件；**升级后在目标安装中再运行一次 `Setup-LDC-GUI.cmd` 安装 Gemini 锁定生产依赖**，然后使用 `Start-LDC-GUI.cmd`。当前仍是候选版，不要替换正式 v1.1.1。
+**从 v1.1.1 升级：** 旧版自带 `Update-LDC-GUI.cmd` 不支持新增加的 Gemini 文件。先停止目标 ChatGPT/Gemini 通道并关闭 GUI，取得正式 ZIP 及独立可信的 SHA-256，**解压新发行包，从新包根目录运行 `Upgrade-Existing-LDC-GUI.cmd`**，指定旧安装目录、原 ZIP 与可信哈希。升级保留运行配置、DPAPI 凭据和工作区并备份旧文件；**升级后在目标安装中再运行一次 `Setup-LDC-GUI.cmd` 安装 Gemini 锁定生产依赖**，然后使用 `Start-LDC-GUI.cmd`。
 
-Gemini 网页接入在 GUI 中独立设置授权根与 Files/Terminal、Restricted/Full，按需配置 OAuth 和 Cloudflare Named/ngrok 等公网隧道；不复用 ChatGPT Runtime Key，亦不会自动生成新的 Gemini OAuth 授权。调用观测支持只读脱敏时间线/卡片视图和双端同屏，不记录 AI 隐藏思考链。参见 [v1.2.0 候选发行说明](docs/RELEASE-NOTES-v1.2.0.md)。
+Gemini 网页接入在 GUI 中独立设置授权根与 Files/Terminal、Restricted/Full，按需配置 OAuth 和 Cloudflare Named/ngrok 等公网隧道；不复用 ChatGPT Runtime Key，亦不会自动生成新的 Gemini OAuth 授权。Gemini 可选的本机 HTTP 代理按实例保存并在重启后加载，启用时要求 Node.js 支持 `http.setGlobalProxyFromEnv`。端口变化后需更新配置并重启 Gemini，暂不支持自动发现系统代理。调用观测支持只读脱敏时间线/卡片视图和双端同屏，不记录 AI 隐藏思考链。参见 [v1.2.0 发行说明](docs/RELEASE-NOTES-v1.2.0.md)。
 
 `LDC-Manager.cmd` 是故障恢复和维护时使用的 PowerShell TUI 备用入口。普通日常使用原有五个主入口；从 v1.1.1 升级时另用新包提供的 `Upgrade-Existing-LDC-GUI.cmd`。`scripts/` 内其余文件属于底层实现和诊断工具，无需手动执行。
 

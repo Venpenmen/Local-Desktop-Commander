@@ -58,7 +58,13 @@ public sealed class ManagementClient(string root)
         try
         {
             raw = await outputLine;
-            await process.WaitForExitAsync(timer.Token);
+            if (operation is "gemini.start" or "gemini.restart")
+            {
+                // WaitForExitAsync also drains redirected stderr to EOF. A detached
+                // Host may retain that handle after the CLI returned its JSON.
+                while (!process.HasExited) await Task.Delay(100, timer.Token);
+            }
+            else await process.WaitForExitAsync(timer.Token);
         }
         catch (OperationCanceledException)
         {

@@ -1,4 +1,5 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
+import http from 'node:http';
 import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
@@ -13,6 +14,11 @@ function parseArgs(argv) {
     if (a === '--runtime' && argv[i + 1]) { opts.runtime = resolve(argv[++i]); }
     else if (a === '--instance' && argv[i + 1]) { opts.instance = argv[++i]; }
     else if (a === '--instance-key' && argv[i + 1]) { opts.instanceKey = argv[++i]; }
+    else if (a === '--proxy-port') {
+      const port = argv[++i];
+      if (!/^[1-9][0-9]{0,4}$/.test(port) || Number(port) > 65535) throw Error('INVALID_ARGUMENT');
+      opts.proxy = 'http://127.0.0.1:' + port;
+    }
     else if (a === '--oauth') { opts.oauth = true; }
     else if (a === '--tunnel') { opts.tunnel = true; }
   }
@@ -83,6 +89,17 @@ function sendJson(res, statusCode, payload) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
+  // Process-local agents only. Do not export proxy settings to tools or tunnel children.
+  if (opts.proxy) {
+    if (typeof http.setGlobalProxyFromEnv !== 'function') {
+      process.stderr.write('GEMINI_PROXY_UNSUPPORTED\n');
+      process.exit(1);
+    }
+    http.setGlobalProxyFromEnv({
+      HTTP_PROXY: opts.proxy, HTTPS_PROXY: opts.proxy,
+      NO_PROXY: 'localhost,127.0.0.1,::1,[::1]'
+    });
+  }
   const runner = new GeminiRunner(opts.runtime, { id: opts.instance, instanceKey: opts.instanceKey, onEvent: () => {} });
   const hostFile = join(runner.instance, 'host.json');
   const tokenFile = join(runner.instance, 'host-token.txt');
@@ -159,6 +176,7 @@ async function main() {
           host: {
             pid: process.pid,
             startedUtc,
+            proxy: opts.proxy ?? null,
             oauth: opts.oauth,
             tunnel: opts.tunnel,
             aclHardened

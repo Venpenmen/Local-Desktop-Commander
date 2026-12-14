@@ -358,6 +358,7 @@ public sealed class GuiState : INotifyPropertyChanged
         $"提供商：{Get("gemini", "connection", "tunnelProvider") ?? "未配置"}  ·  " +
         $"公网状态：{Get("gemini", "connection", "publicTunnel", "state") ?? "stopped"}  ·  " +
         $"已校验：{(Get("gemini", "connection", "publicTunnel", "verified") == "True" ? "是 (verified)" : "否")}\n" +
+        $"Host 代理：{(Get("gemini", "host", "pid") is null ? "—" : Get("gemini", "host", "proxy") ?? "未启用")}  ·  " +
         $"Issuer：{Get("gemini", "connection", "targetIssuer") ?? "未配置"}";
     public string GeminiCredentialSummary =>
         $"Cloudflare Named Token：{(Get("gemini", "connection", "tunnelCredentialsConfigured", "cloudflare-named") == "True" ? "已配置 (DPAPI)" : "未配置")}  ·  " +

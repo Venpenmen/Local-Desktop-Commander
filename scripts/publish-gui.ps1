@@ -1,4 +1,5 @@
 #Requires -Version 5.1
+param([switch]$StableRelease)
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
 $dotnet = Join-Path $env:LOCALAPPDATA 'LocalDC-GUI-SDK\dotnet.exe'
@@ -18,7 +19,7 @@ Copy-Item -LiteralPath (Join-Path $project 'gui\tool-catalog.mjs') -Destination 
 $manifest = [ordered]@{
     component = 'LocalDC management GUI'
     version = '1.2.0'
-    channel = 'release-candidate'
+    channel = $(if($StableRelease){'stable'}else{'release-candidate'})
     mode = 'win-x64/self-contained'
     requires = 'management/LDC-CLI.ps1 in the installation selected by --root'
     executable = 'LocalDC.Gui.exe'

@@ -8,6 +8,47 @@ $script:GeminiAdminScript = Join-Path $script:GeminiPackageDir 'admin.mjs'
 $script:GeminiRuntimeDir = Join-Path $script:DataDir 'gemini'
 $script:GeminiInstanceId = 'gemini-' + $script:Instance.id
 
+$script:GeminiProxyPath = Join-Path $script:GeminiRuntimeDir ($script:GeminiInstanceId + '.proxy.json')
+
+function Convert-GeminiProxyAddress($Address) {
+    if ($null -eq $Address) { return $null }
+    if ($Address -isnot [string] -or $Address -match '[\r\n]') { throw 'INVALID_ARGUMENT' }
+    . $script:LdcOpenAiHelper
+    $normalized = Convert-LocalProxy $Address
+    if (!$normalized) { throw 'INVALID_ARGUMENT' }
+    $normalized
+}
+
+function Get-GeminiProxy {
+    $saved = Read-LdcJson $script:GeminiProxyPath
+    if ($null -eq $saved -and ![IO.File]::Exists($script:GeminiProxyPath)) {
+        return @{enabled=$false; address=$null; revision='initial'}
+    }
+    if ($saved.enabled -isnot [bool] -or !$saved.revision -or ($saved.enabled -and !$saved.address)) {
+        throw 'INVALID_CONFIG'
+    }
+    @{enabled=$saved.enabled; address=(Convert-GeminiProxyAddress $saved.address); revision=$saved.revision}
+}
+
+function Assert-GeminiProxySupport($Settings) {
+    if (!$Settings.enabled) { return }
+    $node = Get-LdcGeminiNodePath
+    $capability = & $node -p "typeof require('node:http').setGlobalProxyFromEnv"
+    if ($LASTEXITCODE -ne 0 -or $capability -ne 'function') { throw 'GEMINI_PROXY_UNSUPPORTED' }
+}
+
+function Set-GeminiProxy($Settings) {
+    $current = Get-GeminiProxy
+    if ($Settings.revision -cne $current.revision) { throw 'REVISION_CONFLICT' }
+    if ($Settings.enabled -isnot [bool] -or !$Settings.PSObject.Properties['address']) { throw 'INVALID_ARGUMENT' }
+    $address = Convert-GeminiProxyAddress $Settings.address
+    if ($Settings.enabled -and !$address) { throw 'INVALID_ARGUMENT' }
+    Assert-GeminiProxySupport $Settings
+    $next = @{enabled=$Settings.enabled; address=$address; revision=[guid]::NewGuid().ToString('N')}
+    Write-LdcJson $script:GeminiProxyPath $next
+    $next
+}
+
 function Invoke-LdcGeminiLocked {
     param([scriptblock]$LockedAction)
     $lock = New-Object Threading.Mutex($false, "Local\LDC-management-$($script:Instance.key)-gemini")
@@ -265,6 +306,8 @@ function Start-LdcGeminiCore {
         Clear-LdcGeminiStaleHostFiles
     }
 
+    $proxySettings = Get-GeminiProxy
+    Assert-GeminiProxySupport $proxySettings
     $cfg = Invoke-LdcGeminiAdmin 'config.get'
     $elevated = ($cfg.target.accessMode -eq 'full') -or ($cfg.target.toolMode -eq 'terminal')
     if ($elevated -and $Arguments.riskAcknowledged -ne $true) {
@@ -294,6 +337,7 @@ function Start-LdcGeminiCore {
         '--instance', $script:GeminiInstanceId,
         '--instance-key', $script:Instance.key
     )
+    if ($proxySettings.enabled) { $argList += @('--proxy-port', ([uri]$proxySettings.address).Port.ToString()) }
     if ($Arguments.oauth -eq $true) { $argList += '--oauth' }
     if ($Arguments.tunnel -eq $true) { $argList += '--tunnel' }
 
@@ -393,7 +437,7 @@ function Invoke-LdcGeminiOperation {
     param([string]$Operation, $Arguments, [switch]$Interactive)
     $mutating = $Operation -in @(
         'gemini.start', 'gemini.stop', 'gemini.restart',
-        'gemini.config.set', 'gemini.tunnel.provider.set',
+        'gemini.proxy.set', 'gemini.config.set', 'gemini.tunnel.provider.set',
         'gemini.tunnel.credential.set', 'gemini.tunnel.credential.clear',
         'gemini.oauth.register', 'gemini.oauth.arm', 'gemini.oauth.revoke'
     )
@@ -402,6 +446,8 @@ function Invoke-LdcGeminiOperation {
     }
     switch ($Operation) {
         'gemini.state' { return (Get-LdcGeminiSnapshot) }
+        'gemini.proxy.get' { return (Get-GeminiProxy) }
+        'gemini.proxy.set' { return (Invoke-LdcGeminiLocked { Set-GeminiProxy $Arguments }) }
         'gemini.config.get' {
             $obs = Get-LdcGeminiObservation
             if ($obs.State -eq 'running' -and $obs.LiveStatus) { return $obs.LiveStatus.fileAccess }
@@ -421,6 +467,7 @@ function Invoke-LdcGeminiOperation {
                 $obs = Get-LdcGeminiObservation
                 $oauth = if ($null -ne $Arguments.oauth) { $Arguments.oauth -eq $true } elseif ($obs.HostInfo) { $obs.HostInfo.oauth -eq $true } else { $false }
                 $tunnel = if ($null -ne $Arguments.tunnel) { $Arguments.tunnel -eq $true } elseif ($obs.HostInfo) { $obs.HostInfo.tunnel -eq $true } else { $false }
+                Assert-GeminiProxySupport (Get-GeminiProxy)
                 $null = Stop-LdcGeminiCore
                 Start-LdcGeminiCore @{
                     oauth = $oauth

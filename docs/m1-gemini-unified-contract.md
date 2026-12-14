@@ -52,6 +52,8 @@
 | 操作 | 类型 | 参数与行为 |
 | :--- | :--- | :--- |
 | `gemini.state` | 只读 | 返回 Gemini 完整观测快照（Host 进程归属 + 实时状态或离盘配置状态） |
+| `gemini.proxy.get` | 只读 | 读取独立目标 enabled、address、revision。运行值查看 gemini.state 的 host.proxy。 |
+| `gemini.proxy.set` | 变更 | confirmed=true、revision、布尔 enabled、回环 HTTP address。关闭可保留地址，false 配合 null 清除。下次启动生效，启用要求 Node 支持 http.setGlobalProxyFromEnv。 |
 | `gemini.config.get` | 只读 | 返回 Gemini 目标/实际权限配置、授权根、工具模式与 `revision` |
 | `gemini.config.set` | 变更 | 需 `confirmed: true` + `revision`；停止状态下可修改 `accessMode`/`toolMode`/`root`/`tools`；提权（`full` 或 `terminal`）需 `riskAcknowledged: true` |
 | `gemini.start` | 变更 | 需 `confirmed: true`；支持 `oauth`、`tunnel`（默认由配置或显式参数决定）；提权模式需 `riskAcknowledged: true`；后台拉起 `host.mjs` 并等待就绪 |

@@ -1110,6 +1110,17 @@
                                             <TextBox x:Name="GeminiTunnelPort" Text="18767"/>
                                         </StackPanel>
                                     </UniformGrid>
+                                    <StackPanel x:Name="GeminiProxyEditor" IsEnabled="False" Margin="0,0,0,12">
+                                        <CheckBox x:Name="GeminiProxyEnabled" Content="启用 Gemini 独立 HTTP 代理" Margin="0,0,0,6"/>
+                                        <DockPanel>
+                                            <WrapPanel DockPanel.Dock="Right" IsEnabled="{Binding GeminiCanOperate}">
+                                                <Button Content="保存代理" Click="GeminiSaveProxy_Click" Margin="8,0,6,0"/>
+                                                <Button x:Name="GeminiClearProxy" Content="清除代理" Click="GeminiSaveProxy_Click"/>
+                                            </WrapPanel>
+                                            <TextBox x:Name="GeminiProxyAddress" ToolTip="127.0.0.1 或 localhost 加端口，例如 localhost:8080"/>
+                                        </DockPanel>
+                                        <TextBlock Style="{StaticResource Hint}" Text="仅限本机 HTTP 代理（如 localhost:8080）。取消勾选并保存可保留地址。下次启动 Gemini 时生效，本机回环直连。" Margin="0,4,0,0"/>
+                                    </StackPanel>
                                     <CheckBox x:Name="GeminiResetAuth" Content="更换 Issuer 时重置已有 OAuth 授权" Margin="0,0,0,8"/>
                                     <WrapPanel Margin="0,0,0,8">
                                         <CheckBox x:Name="GeminiEnableOAuth" Content="启动时启用 OAuth 网关（直连官网默认开启）" Margin="0,0,14,0" IsChecked="True"/>

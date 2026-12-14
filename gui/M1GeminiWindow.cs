@@ -7,8 +7,44 @@ namespace LocalDC.Gui;
 
 public partial class MainWindow
 {
+    // Includes management preflight, Host startup (60s) and live status readback.
+    private static readonly TimeSpan GeminiStartTimeout = TimeSpan.FromSeconds(150);
     private string? geminiConfigRevision;
     private string? geminiTunnelRevision;
+    private string? geminiProxyRevision;
+
+    private void ShowGeminiProxy(JsonElement settings)
+    {
+        geminiProxyRevision = GuiState.Value(settings, "revision");
+        GeminiProxyEnabled.IsChecked = settings.GetProperty("enabled").GetBoolean();
+        GeminiProxyAddress.Text = settings.GetProperty("address").GetString() ?? "";
+        GeminiProxyEditor.IsEnabled = geminiProxyRevision is not null;
+    }
+
+    private async void GeminiSaveProxy_Click(object sender, RoutedEventArgs e)
+    {
+        if (!vm.GeminiCanOperate || geminiProxyRevision is null) return;
+        var clear = sender == GeminiClearProxy;
+        var enabled = !clear && GeminiProxyEnabled.IsChecked == true;
+        var input = clear ? "" : GeminiProxyAddress.Text.Trim();
+        if (!B4Proxy.TryNormalize(input, out var address) ||
+            (address is null && (enabled || input.Length > 0)))
+        {
+            vm.Message = "请填写本机 HTTP 代理，例如 localhost:8080（端口 1–65535）。";
+            return;
+        }
+        if (!Confirm((clear ? "清除 Gemini 代理地址并关闭代理？" : "保存 Gemini 代理设置？") +
+                     "\n下次启动 Gemini 时生效，不会重启当前通道。")) return;
+        await Run(async () =>
+        {
+            var saved = await client.RequestAsync("gemini.proxy.set", new
+            {
+                confirmed = true, revision = geminiProxyRevision, enabled, address
+            });
+            ShowGeminiProxy(saved);
+            vm.Message = "Gemini 代理已保存，下次启动 Gemini 时生效。";
+        });
+    }
 
     private async Task LoadGeminiFormsAsync()
     {
@@ -21,6 +57,7 @@ public partial class MainWindow
             if (GeminiToolMode is not null) GeminiToolMode.SelectedValue = GuiState.Value(cfg, "target", "toolMode") ?? "files";
             if (GeminiRootPath is not null) GeminiRootPath.Text = GuiState.Value(cfg, "target", "root") ?? "";
 
+            ShowGeminiProxy(await client.RequestAsync("gemini.proxy.get"));
             var prov = await client.RequestAsync("gemini.tunnel.provider.get");
             geminiTunnelRevision = GuiState.Value(prov, "revision");
             if (GeminiTunnelProvider is not null) GeminiTunnelProvider.SelectedValue = GuiState.Value(prov, "provider") ?? "cloudflare-named";
@@ -66,7 +103,7 @@ public partial class MainWindow
                     tunnel,
                     riskAcknowledged = elevated,
                     startupTimeoutSeconds = 60
-                }, TimeSpan.FromSeconds(90));
+                }, GeminiStartTimeout);
             }
         });
     }
@@ -144,7 +181,7 @@ public partial class MainWindow
                 tunnel,
                 riskAcknowledged = elevated,
                 startupTimeoutSeconds = 60
-            }, TimeSpan.FromSeconds(90));
+            }, GeminiStartTimeout);
         });
     }
 
@@ -167,7 +204,7 @@ public partial class MainWindow
             confirmed = true,
             riskAcknowledged = elevated,
             startupTimeoutSeconds = 60
-        }, TimeSpan.FromSeconds(90)));
+        }, GeminiStartTimeout));
     }
 
     private void GeminiBrowseRoot_Click(object sender, RoutedEventArgs e)
@@ -281,7 +318,7 @@ public partial class MainWindow
         if (!vm.GeminiCanStop) return;
         await Run(async () =>
         {
-            var res = await client.RequestAsync("gemini.tunnel.check", timeout: TimeSpan.FromSeconds(25));
+            var res = await client.RequestAsync("gemini.tunnel.check", timeout: TimeSpan.FromSeconds(45));
             var verified = GuiState.Value(res, "verified") == "True";
             vm.Message = verified
                 ? "Gemini 公网隧道探测通过（OAuth 元数据与 /mcp 401 校验一致）。"

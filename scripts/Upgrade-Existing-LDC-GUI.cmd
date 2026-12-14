@@ -4,11 +4,11 @@ chcp 65001 >nul
 rem Run THIS launcher from the extracted v1.2.0 package, not from the old installed v1.1.1.
 set "LDC_PACKAGE_ROOT=%~dp0"
 if not exist "%LDC_PACKAGE_ROOT%scripts\Update-LDC-GUI.ps1" (
-  echo v1.2.0 package updater missing. Re-extract the complete candidate ZIP.
+  echo v1.2.0 package updater missing. Re-extract the complete release ZIP.
   exit /b 1
 )
 if not exist "%LDC_PACKAGE_ROOT%LDC-RELEASE-MANIFEST.json" (
-  echo Release manifest missing. Re-extract the complete candidate ZIP.
+  echo Release manifest missing. Re-extract the complete release ZIP.
   exit /b 1
 )
 set "TARGET=%~1"
@@ -19,10 +19,10 @@ if not exist "%TARGET%\GUI\LocalDC.Gui.exe" (
   exit /b 2
 )
 set "PACKAGE_ZIP=%~2"
-if "%PACKAGE_ZIP%"=="" set /p "PACKAGE_ZIP=Enter the original v1.2.0 candidate ZIP path: "
+if "%PACKAGE_ZIP%"=="" set /p "PACKAGE_ZIP=Enter the original v1.2.0 ZIP path: "
 if "%PACKAGE_ZIP%"=="" exit /b 2
 if not exist "%PACKAGE_ZIP%" (
-  echo Candidate ZIP not found.
+  echo Release ZIP not found.
   exit /b 2
 )
 set "EXPECTED_SHA256=%~3"

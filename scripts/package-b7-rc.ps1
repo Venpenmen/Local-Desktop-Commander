@@ -1,8 +1,12 @@
 #Requires -Version 5.1
 [CmdletBinding()]
-param([switch]$SkipGuiPublish,[ValidatePattern('^[A-Za-z0-9._-]{10,64}$')][string]$CandidateId='LocalDC-B7-RC-Windows-x64',[string]$OutputDirectory)
+param([switch]$SkipGuiPublish,[ValidatePattern('^[A-Za-z0-9._-]{10,64}$')][string]$CandidateId='LocalDC-B7-RC-Windows-x64',[string]$OutputDirectory,[switch]$StableRelease)
 $ErrorActionPreference='Stop'
 $project=[IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
+if($StableRelease){
+    if($CandidateId -ne 'LDC-v1.2.0-Windows-x64' -or $SkipGuiPublish){throw 'INVALID_STABLE_RELEASE_BUILD'}
+    if(@(& git -C $project status --porcelain).Count -gt 0 -or $LASTEXITCODE -ne 0){throw 'STABLE_RELEASE_REQUIRES_CLEAN_SOURCE'}
+}
 if(!$OutputDirectory){$OutputDirectory=Join-Path $project 'dist'}
 $stage=Join-Path $OutputDirectory $CandidateId
 $zip=Join-Path $OutputDirectory ($CandidateId+'.zip')
@@ -10,7 +14,7 @@ if((Test-Path -LiteralPath $stage) -or (Test-Path -LiteralPath $zip)){
     throw 'REFUSE_OVERWRITE_B7_CANDIDATE'
 }
 if(!$SkipGuiPublish){
-    & (Join-Path $PSScriptRoot 'publish-gui.ps1')
+    & (Join-Path $PSScriptRoot 'publish-gui.ps1') -StableRelease:$StableRelease
     if(!$?){throw 'GUI_PUBLISH_FAILED'}
 }
 $gui=Join-Path $project 'dist/LocalDC-GUI-win-x64'
@@ -72,10 +76,11 @@ if($CandidateId -eq 'LDC-v1.2.0-Windows-x64'){
     }
 }
 $head=(& git -C $project rev-parse HEAD).Trim()
+if($StableRelease -and (@(& git -C $project status --porcelain).Count -gt 0 -or $LASTEXITCODE -ne 0)){throw 'STABLE_RELEASE_REQUIRES_CLEAN_SOURCE'}
 $isRelease=($CandidateId -eq 'LDC-v1.1.0-Windows-x64')
 $isMaintenance=($CandidateId -eq 'LDC-v1.1.1-Windows-x64')
 $is120=($CandidateId -eq 'LDC-v1.2.0-Windows-x64')
-$metadata=[ordered]@{schema=1;product='Local Desktop Commander';version= $(if($isRelease){'1.1.0'}elseif($isMaintenance){'1.1.1'}elseif($is120){'1.2.0'}else{'B7-RC'});status=$(if($isRelease){'stable'}else{'release-candidate'});channel=$(if($is120){'ChatGPT + Gemini candidate'}elseif($isRelease){'ChatGPT Stable'}else{'ChatGPT Stable candidate'})
+$metadata=[ordered]@{schema=1;product='Local Desktop Commander';version= $(if($isRelease){'1.1.0'}elseif($isMaintenance){'1.1.1'}elseif($is120){'1.2.0'}else{'B7-RC'});status=$(if($isRelease -or $StableRelease){'stable'}else{'release-candidate'});channel=$(if($is120 -and $StableRelease){'ChatGPT + Gemini Stable'}elseif($is120){'ChatGPT + Gemini candidate'}elseif($isRelease){'ChatGPT Stable'}else{'ChatGPT Stable candidate'})
     originCommit=$head; sourceTreeDirty=(@(& git -C $project status --porcelain).Count -gt 0)
     GUI='win-x64/self-contained';requiresNode='20+'
     supportedTransport=$(if($is120){@('openai','gemini')}else{'openai'});gemini=$(if($is120){'integrated Web MCP transport'}else{'independent Beta / no C6 or C7'})

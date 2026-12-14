@@ -17,6 +17,8 @@ The request fields are `protocol`, `id` (1–64 ASCII letters, digits or hyphens
 | `start`, `stop`, `restart`, `rollback` | `confirmed: true`. Return the latest operation task. |
 | `select` | `confirmed`, `revision`, `version`, `mode` (`files` or `terminal`). Saves the target. With a different running instance, switches using the existing process checks. |
 | `root.set` | `confirmed`, `revision`, `version`, `path`. Stops are separate. The target version must be safe to configure and the root activates on its next start. |
+| `gemini.proxy.get` | Returns the saved Gemini Host target (`enabled`, `address`, `revision`). Compare with `gemini.state` → `host.proxy` for the running Host. |
+| `gemini.proxy.set` | Requires `confirmed: true`, current `revision`, boolean `enabled` and `address`. Only loopback HTTP (localhost or 127.0.0.1, port 1–65535). Disable with the retained address or pass false and JSON null to clear. Applies on next start. Enabling requires Node http.setGlobalProxyFromEnv or returns GEMINI_PROXY_UNSUPPORTED. |
 | `network.set` | `confirmed`, `revision`, `proxy`. Use a loopback HTTP address or JSON null for automatic selection. |
 | `task.get` | Latest task, optionally require its exact `id`. Historical task retention is outside v1. |
 | `events`, `logs` | Poll the bounded recent event window and redacted tunnel summaries. No push notifications. |

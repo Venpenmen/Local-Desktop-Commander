@@ -146,7 +146,7 @@ function Invoke-LdcRequest {
         $reply.instance = $script:Instance.key
         $reply.result = switch ($operation) {
             capabilities { $operations=@('capabilities','state','config.get','versions','events','logs','trace.query','task.get','extensions','diagnose','start','stop','restart','rollback','select','root.set','access.set','network.set','tunnel.set','credential.set','credential.clear','version.install','version.remove','version.verify','version.activate',
-                'gemini.state','gemini.config.get','gemini.config.set','gemini.start','gemini.stop','gemini.restart',
+                'gemini.state','gemini.proxy.get','gemini.proxy.set','gemini.config.get','gemini.config.set','gemini.start','gemini.stop','gemini.restart',
                 'gemini.tunnel.capabilities','gemini.tunnel.provider.get','gemini.tunnel.provider.set',
                 'gemini.tunnel.credential.set','gemini.tunnel.credential.clear','gemini.tunnel.check',
                 'gemini.oauth.status','gemini.oauth.register','gemini.oauth.arm','gemini.oauth.revoke','gemini.logs')
@@ -179,7 +179,7 @@ function Invoke-LdcRequest {
         $reply.ok = $true
     } catch {
         $code = $_.Exception.Message
-        if ($code -cnotmatch '^(INSTANCE_MISMATCH|UNSUPPORTED_ON_INSTANCE|INVALID_REQUEST|INVALID_MANIFEST|INVALID_ARGUMENT|INVALID_ROOT|INVALID_ACCESS_MODE|ACCESS_BUSY|ACCESS_UNAVAILABLE|UNSUPPORTED_PROTOCOL|UNKNOWN_OPERATION|CONFIRMATION_REQUIRED|REVISION_CONFLICT|BUSY|INTERACTIVE_REQUIRED|TASK_NOT_FOUND|INVALID_PACKAGE|PACKAGE_HASH_MISMATCH|VERSION_EXISTS|VERSION_PROTECTED|VERSION_UNVERIFIED|UPGRADE_ROLLED_BACK|RECOVERY_FAILED|OPERATION_FAILED|ELEVATED_CONFIRMATION_REQUIRED|ISSUER_CHANGE_REQUIRES_REAUTHORIZE|OAUTH_GATEWAY_NOT_RUNNING|TUNNEL_NOT_RUNNING|INVALID_CONFIG|INVALID_TOOLS|INVALID_TUNNEL_CONFIGURATION|INVALID_HTTPS_ISSUER|NAMED_TOKEN_MISSING|INVALID_TUNNEL_CREDENTIAL|OAUTH_ISSUER_NOT_CONFIGURED|STOP_BEFORE_CHANGE|INSTANCE_BUSY|PROVIDER_DOES_NOT_USE_CREDENTIALS|GEMINI_START_TIMEOUT|HOST_STOPPING)$') { $code = 'OPERATION_FAILED' }
+        if ($code -cnotmatch '^(INSTANCE_MISMATCH|UNSUPPORTED_ON_INSTANCE|INVALID_REQUEST|INVALID_MANIFEST|INVALID_ARGUMENT|INVALID_ROOT|INVALID_ACCESS_MODE|ACCESS_BUSY|ACCESS_UNAVAILABLE|UNSUPPORTED_PROTOCOL|UNKNOWN_OPERATION|CONFIRMATION_REQUIRED|REVISION_CONFLICT|BUSY|INTERACTIVE_REQUIRED|TASK_NOT_FOUND|INVALID_PACKAGE|PACKAGE_HASH_MISMATCH|VERSION_EXISTS|VERSION_PROTECTED|VERSION_UNVERIFIED|UPGRADE_ROLLED_BACK|RECOVERY_FAILED|OPERATION_FAILED|ELEVATED_CONFIRMATION_REQUIRED|ISSUER_CHANGE_REQUIRES_REAUTHORIZE|OAUTH_GATEWAY_NOT_RUNNING|TUNNEL_NOT_RUNNING|INVALID_CONFIG|INVALID_TOOLS|INVALID_TUNNEL_CONFIGURATION|INVALID_HTTPS_ISSUER|NAMED_TOKEN_MISSING|INVALID_TUNNEL_CREDENTIAL|OAUTH_ISSUER_NOT_CONFIGURED|STOP_BEFORE_CHANGE|INSTANCE_BUSY|PROVIDER_DOES_NOT_USE_CREDENTIALS|GEMINI_PROXY_UNSUPPORTED|GEMINI_START_TIMEOUT|HOST_STOPPING)$') { $code = 'OPERATION_FAILED' }
         $msg = if ($script:LdcErrors.ContainsKey($code)) { $script:LdcErrors[$code] } else { $code }
         $reply.error = @{code=$code; message=$msg}
         if ($script:LdcRequestTaskId) { $reply.error.taskId = $script:LdcRequestTaskId }
@@ -232,6 +232,7 @@ $script:LdcErrors = @{
     STOP_BEFORE_CHANGE='请先停止 Gemini 通道后再修改该配置。'
     INSTANCE_BUSY='Gemini 实例锁被占用，请稍后重试。'
     PROVIDER_DOES_NOT_USE_CREDENTIALS='当前所选隧道提供商不需要独立凭据。'
+    GEMINI_PROXY_UNSUPPORTED='当前 Node.js 不支持 Gemini 代理，请安装支持 http.setGlobalProxyFromEnv 的版本或关闭 Gemini 代理。'
     GEMINI_START_TIMEOUT='Gemini Host 启动超时，已回收未就绪子进程，请检查日志后重试。'
     HOST_STOPPING='Gemini Host 正在停止中，请等待停止完成后再操作。'
 }

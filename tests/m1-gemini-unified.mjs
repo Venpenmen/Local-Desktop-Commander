@@ -257,16 +257,44 @@ const pass = name => { report.cases.push({ name, result: 'PASS' }); console.log(
   pass('stopping Gemini does not impact primary channel');
 
   // 9. Atomic Gemini restart & stopping primary channel must NOT affect Gemini
+  const initial = ok('gemini.proxy.get', {}, instanceKey);
+  assert.equal(initial.enabled, false);
+  assert.equal(initial.address, null);
+  const settings = {confirmed:true, enabled:true, address:'localhost:32145', revision:initial.revision};
+  const save = args => cli('gemini.proxy.set', args, instanceKey);
+  for (const address of ['http://example.org:80','localhost:0','localhost:65536','http://user@localhost:1234', null]) {
+    assert.equal(save({...settings,address}).error.code, 'INVALID_ARGUMENT');
+  }
+  assert.equal(save({...settings,confirmed:false}).error.code,'CONFIRMATION_REQUIRED');
+  const supported = typeof (await import('node:http')).setGlobalProxyFromEnv === 'function';
+  if (!supported) assert.equal(save(settings).error.code, 'GEMINI_PROXY_UNSUPPORTED');
+  settings.enabled = supported;
+  const first = ok('gemini.proxy.set',settings,instanceKey);
+  assert.equal(first.address,'http://127.0.0.1:32145');
+  assert.equal(save(settings).error.code,'REVISION_CONFLICT');
+  const second = ok('gemini.proxy.set',{...settings,revision:first.revision,address:'localhost:32146'},instanceKey);
+  assert.deepEqual(ok('gemini.proxy.get',{},instanceKey),second);
+  pass('Gemini proxy default, validation, support, CAS and independent CLI persistence');
   const gemStarted2 = ok('gemini.start', { confirmed: true, oauth: false, tunnel: false }, instanceKey);
   const gemRestarted = ok('gemini.restart', { confirmed: true }, instanceKey);
   assert.equal(gemRestarted.state, 'running');
   assert.notEqual(gemRestarted.pid, gemStarted2.pid);
+  for (const host of [gemStarted2.host,gemRestarted.host]) assert.equal(host.proxy,supported ? second.address : null);
+  const off = ok('gemini.proxy.set',{...second,confirmed:true,enabled:false},instanceKey);
+  assert.equal(off.address,second.address);
+  assert.equal(ok('gemini.state',{},instanceKey).host.proxy,supported ? second.address : null);
+  const direct = ok('gemini.restart',{confirmed:true, startupTimeoutSeconds:60},instanceKey);
+  assert.equal(direct.host.proxy,null);
+  const clear = ok('gemini.proxy.set',{...off,confirmed:true,address:null},instanceKey);
+  assert.equal(clear.address,null);
+  assert.deepEqual(ok('gemini.proxy.get',{},instanceKey),clear);
+  pass('Gemini proxy applied at start and restart, disabling and clearing leave running host unchanged');
 
   ok('stop', { confirmed: true }, instanceKey);
   const afterMainStop = ok('state', undefined, instanceKey);
   assert.equal(afterMainStop.actual.state, 'stopped');
   assert.equal(afterMainStop.gemini.state, 'running');
-  assert.equal(afterMainStop.gemini.pid, gemRestarted.pid);
+  assert.equal(afterMainStop.gemini.pid, direct.pid);
   pass('atomic Gemini restart and stopping primary channel does not impact Gemini');
 
   // 10. Clean Gemini shutdown and redacted audit logs

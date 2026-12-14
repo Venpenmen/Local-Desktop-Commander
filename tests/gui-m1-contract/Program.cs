@@ -258,6 +258,12 @@ try
         tools = "all"
     });
 
+    var proxy1 = await win1Client.RequestAsync("gemini.proxy.get");
+    Require(!proxy1.GetProperty("enabled").GetBoolean(), "proxy defaults off");
+    await win1Client.RequestAsync("gemini.proxy.set", new {
+        confirmed = true, revision = GuiState.Value(proxy1, "revision"), enabled = false, address = "localhost:32145"
+    });
+
     // Window Session 2 (simulating closing and reopening GUI): fresh ManagementClient + GuiState
     var win2Client = new ManagementClient(tempProject);
     var win2State = new GuiState();
@@ -265,6 +271,9 @@ try
     win2State.Apply(snap2);
     Require(win2Client.InstanceKey == win1Client.InstanceKey, "reopened window recovers identical instance identity");
     Require(win2State.GeminiAvailable && win2State.GeminiActualState == "已停止", "reopened window recovers live gemini status");
+    var proxy2 = await win2Client.RequestAsync("gemini.proxy.get");
+    Require(GuiState.Value(proxy2, "address") == "http://127.0.0.1:32145" && !proxy2.GetProperty("enabled").GetBoolean(),
+        "GUI management client recovers disabled proxy address after reopen");
     var cfg2 = await win2Client.RequestAsync("gemini.config.get");
     Require(GuiState.Value(cfg2, "revision") != rev, "reopened window observes persisted gemini config revision");
 }

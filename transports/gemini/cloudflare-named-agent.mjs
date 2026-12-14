@@ -14,7 +14,10 @@ const scrub = e => String(e?.message??e).replace(/[A-Za-z0-9._~+\/=\-]{40,}/g,'[
 // On Windows a signal-terminated child can retain exitCode=null while signalCode is set.
 const childAlive = child => Boolean(child && child.exitCode===null && child.signalCode==null);
 function ps(script, timeout=15000){
-  return execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',script],
+  // A GUI launched from pwsh can inherit incompatible PowerShell 7 modules.
+  // These isolated Windows PowerShell helpers use only their own built-ins.
+  const builtin = "$env:PSModulePath=$PSHOME+'\\Modules';";
+  return execFileSync('powershell.exe',['-NoProfile','-NonInteractive','-Command',builtin+script],
     {windowsHide:true,encoding:'utf8',stdio:['ignore','pipe','ignore'],timeout}).trim();
 }
 function quote(path){return String(path).replaceAll("'","''");}
@@ -60,10 +63,24 @@ export function restrictNamedTokenFile(file){
   const script=`$ErrorActionPreference='Stop';$file='${quote(file)}';$who=[Security.Principal.WindowsIdentity]::GetCurrent();$acl=New-Object Security.AccessControl.FileSecurity;$acl.SetAccessRuleProtection($true,$false);$acl.SetOwner($who.User);$acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($who.User,'FullControl','Allow')));$acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule((New-Object Security.Principal.SecurityIdentifier 'S-1-5-18'),'FullControl','Allow')));Set-Acl -LiteralPath $file -AclObject $acl;$check=Get-Acl -LiteralPath $file;if(-not $check.AreAccessRulesProtected){exit 1};foreach($rule in $check.Access){if($rule.AccessControlType -ne 'Allow'){exit 1};$sid=$rule.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value;if($sid -ne $who.User.Value -and $sid -ne 'S-1-5-18'){exit 1}}`;
   try{ps(script);}catch{throw Error('NAMED_TOKEN_ACL_FAILED');}
 }
-export async function verifyNamedPublic(issuer,{fetcher=fetch}={}){
+export async function verifyNamedPublic(issuer,{fetcher:request=fetch}={}){
+  // Stay within the 30s startup window. Only retry pre-response timeouts or resets
+  // on these unauthenticated probes. Never retry an HTTP or trust failure.
+  const deadline=performance.now()+28000;
+  async function fetcher(url,options){
+    for(let attempt=0;attempt<2;attempt++){
+      const remaining=Math.floor(deadline-performance.now());
+      if(remaining<=0)throw new Error('NAMED_PROBE_TIMEOUT');
+      try{
+        return await request(url,{...options,signal:AbortSignal.timeout(Math.min(8000,remaining))});
+      }catch(error){
+        if(attempt || (error.name!=='TimeoutError' && !['UND_ERR_CONNECT_TIMEOUT','ECONNRESET'].includes(error.cause?.code)))throw error;
+      }
+    }
+  }
   try{
     const metadata=await fetcher(issuer+'/.well-known/oauth-authorization-server',{
-      redirect:'manual',signal:AbortSignal.timeout(6000)});
+      redirect:'manual'});
     if(metadata.status!==200||!String(metadata.headers.get('content-type')).includes('json'))return false;
     const auth=await metadata.json();
     if(auth.issuer!==issuer+'/')return false;
@@ -71,8 +88,7 @@ export async function verifyNamedPublic(issuer,{fetcher=fetch}={}){
     const denied=await fetcher(issuer+'/mcp',{method:'POST',redirect:'manual',
       headers:{'Content-Type':'application/json','Accept':'application/json, text/event-stream'},
       body:JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',
-        params:{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'ldc-named-preflight',version:'1'}}}),
-      signal:AbortSignal.timeout(6000)});
+        params:{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'ldc-named-preflight',version:'1'}}})});
     return denied.status===401&&/\bbearer\b/i.test(String(denied.headers.get('www-authenticate')));
   }catch{return false;}
 }

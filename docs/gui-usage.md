@@ -77,8 +77,10 @@ GUI 提供四个左侧导航页面：**服务概览、连接管理、工具管�
 
 - **两端独立控制：** 在服务、连接与运行设置页分别管理 ChatGPT（OpenAI）和 Gemini Web。Gemini 的权限根、工具模式及 OAuth/公网 Tunnel 配置独立存在，不能用 ChatGPT 的 Tunnel ID/Runtime Key 替代。
 - **统一调用观测：** 选择「调用观测」页面，可查看真实工具调用元数据、来源、结果、耗时与后台执行生命周期。默认紧凑单行时间线，按钮可切至卡片视图；简洁/高级模式相互独立。高级模式引擎区域默认折叠，小窗口下可手动展开。
+- **Gemini 独立 HTTP 代理**：在“运行设置”的 Gemini 隧道区填写本机 HTTP 代理（例如 `localhost:8080`），勾选启用后保存。默认关闭。取消勾选并保存可保留地址，“清除代理”同时关闭并移除地址。更改下次启动 Gemini 生效。已运行时仅重开 GUI 不会重启 Host。检查“Host 代理”和公网校验结果，二者分别表示进程配置与实际可达性。
+- 此功能要求 Node.js 提供 `http.setGlobalProxyFromEnv`。不支持时请更新 Node.js 或关闭该选项。仅代理 Host 的 HTTP/HTTPS 请求，回环直连，不修改系统或 OpenAI 网络设置。代理服务停止或端口变化后，请恢复服务或手动修改配置再重启 Gemini。
 - **自动发现：** 页面打开后，即使 Gemini 后启动，其新建的观测目录亦会被动态纳入；仅在用户授权读取的事件范围内展示脱敏摘要，不显示原始文件正文或模型隐藏思考链。
 - **首次安装或从 v1.1.1 升级：** 通过 Setup 安装 `transports/gemini` 的锁定 npm 生产依赖；若 Start 提示 Gemini runtime dependencies missing，重新执行 Setup，不要手动复制 node_modules 或覆盖运行配置。
-- **超时处理：** GUI 发起 Gemini 启动/重启时提供最长 60 秒管理启动预算及 90 秒调用等待；仍超时则刷新当前进程状态并检查日志，禁止立刻重复提交未确认的启动操作。
+- **超时处理：** GUI 发起 Gemini 启动/重启时提供最长 60 秒管理启动预算及 150 秒调用等待；仍超时则刷新当前进程状态并检查日志，禁止立刻重复提交未确认的启动操作。
 
 详细合同和验收范围：`docs/m1-gemini-unified-contract.md`、`docs/m2-observability.md`、`docs/RELEASE-NOTES-v1.2.0.md`。
