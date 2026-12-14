@@ -1,5 +1,7 @@
 # Local DC · Gemini C4 独立适配器
 
+> 历史阶段文档：本文描述 C4 本地开发适配器，不是当前 Gemini 网页端接入指南。后续 C5/C5-U 已完成，Gemini 官方网页四模式真实验收已通过；该适配仍为独立 Beta / Maintenance Only。本文仅保留 C4 实现和验证背景。
+
 本模块用于 **Windows 本地开发验收**。已支持原生 MCP 14个文件工具 / 21个完整工具、Restricted/Full 两种文件访问权限，仍未接入正式 Gemini 网页和公共管理面板。
 
 ## 开发验证

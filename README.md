@@ -23,6 +23,10 @@ Configure Gemini's independent authorized root, tool/access modes, OAuth, and se
 
 File mode exposes 14 tools. Terminal mode adds seven tools; commands run as the current Windows user. The file-tool directory restriction does not sandbox terminal commands. Do not share Runtime Keys or place them in command-line arguments, archives, or repositories.
 
+## Known limitations
+
+Network conditions can cause transient HTTPS failures. Local health or a local tool catalog is not proof of a successful official-client call. Gemini proxy changes require updating its saved setting and restarting Gemini; automatic discovery and TUN adaptation are planned separately.
+
 ## Developer resources
 
 Build and test helpers are under `scripts/`. See [GUI installation and migration](docs/b7-installation.md), [GUI usage](docs/gui-usage.md), [management API v1](docs/management-api.md), [transport contracts](docs/transport-extensions.md), [security](SECURITY.md), and [third-party notices](THIRD_PARTY_NOTICES.md).

@@ -1,5 +1,7 @@
 # M7-B5 GUI 版本管理与安全预检
 
+> 文档状态：本文前半部分保留 GUI 支线在 B5-CORE 集成前的阶段快照，其中“不提供 install/remove”等描述只适用于当时的接口基线。后文“B5-CORE 联合集成”记录了后续实际完成的公共接口集成；当前能力以该节及 [版本生命周期契约](version-lifecycle.md) 为准。v1.1.1 已正式发布，当前 main 为稳定维护线。
+
 ## 项目规范与事实基线
 
 - 开发工作区 `LocalDC-M7-GUI`，工作分支 `feature/management-gui`；B4 基线提交 `2d6e8d73b3fae8ef968e37f6f8379056a51ab967`。
@@ -35,7 +37,7 @@
 - L2：`tests/gui-visual` 验证 6 页版本导航、实际 P6、无有效跨版本候选、浅深主题和 DPI；`tests/gui-e2e` 复用原真实 GUI 服务变更，不重复新建管理机制。
 - L3：按风险复用或复验 `tests/gui-b3-modes.mjs` 文件 14/终端 21 工具，改动没有触及 MCP 引擎；仅隔离 GUI local-dev 测试，完成后恢复原状态。
 - L4：win-x64 发行包包含 B5 模块，解包启动离屏窗口、可用 MCP 工具检测，关闭界面不停止服务。
-- 正式部署的 `main/v1.0.0` 与运行进程只读保护；Gemini 工作树只读核验。私有测试证据、真实路径及日志保留忽略的 `test-runtime/`，不提交 Git。
+- 正式部署的 `main/v1.1.1` 稳定维护线与运行进程只读保护；Gemini 工作树只读核验。私有测试证据、真实路径及日志保留忽略的 `test-runtime/`，不提交 Git。
 
 ## 用户操作指引
 
@@ -55,7 +57,7 @@ B5-CORE 已由独立公共维护支线 `feature/b5-version-lifecycle` 验证并�
 
 公共候选的独立合成服务测试覆盖两个版本注册、受控切换、故意无法就绪与旧版本恢复；**真实独立 MCP 引擎版本二进制升级与公网客户端验收尚未完成**。GUI 候选中也不会自行下载安装未经验证的发布资产，网络自动更新功能保留后续明确发布清单接口再做。
 
-本轮公共协议的准确行为和安全边界见 `docs/version-lifecycle.md` 与 `docs/management-api.md`。完整验证证据仍位于本地忽略目录 `test-runtime/`，正式 `main/v1.0.0` 不升级。
+本轮公共协议的准确行为和安全边界见 `docs/version-lifecycle.md` 与 `docs/management-api.md`。完整验证证据仍位于本地忽略目录 `test-runtime/`，正式 `main/v1.1.1` 稳定维护线不在本专项中升级。
 
 
 ## GUI-INDEPENDENT 独立稳定性收敛（2026-11-29）

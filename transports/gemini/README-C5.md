@@ -1,6 +1,8 @@
 # Local DC Gemini · C5 独立版安装与关联
 
-此工作区已有 Windows 本地真实 OAuth 和 14/21 工具适配，不是整套 M7 正式发行版，也不是 ChatGPT 正式服务。C5 与 Gemini 官方网页的完整验收仍需完成。
+> 历史阶段操作记录：本文保留 C5 初期 ngrok/OAuth 接入步骤。后续 C5-U 已扩展公网提供商，Gemini 官方网页四模式真实验收现已通过；当前适配状态为独立 Beta / Maintenance Only。不要将本文中的“仍需完成验收”理解为当前状态，也不要将早期单一提供商步骤视为完整的当前部署指南。最新状态以根目录 ROADMAP 及 C5-N/C5-U 验收记录为准。
+
+此工作区记录 Windows 本地 OAuth 和 14/21 工具适配的 C5 阶段实现，不是整套 M7 正式发行版，也不是 ChatGPT 正式服务。
 
 ## 本地首次准备（Windows 11）
 

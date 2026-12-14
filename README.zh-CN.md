@@ -23,6 +23,10 @@ Gemini 网页接入在 GUI 中独立设置授权根与 Files/Terminal、Restrict
 
 文件模式提供 14 项工具；终端模式额外提供 7 项工具，命令使用当前 Windows 用户权限。文件工具的授权目录限制不构成终端沙箱。不要分享 Runtime Key，也不要把密钥放入命令行参数、压缩包或代码仓库。
 
+## 已知限制
+
+部分网络仍会发生瞬时 HTTPS 连接故障。本地健康状态或工具清单不能替代官方客户端实际调用证据。Gemini 代理端口变化后需手动更新已保存的设置并重启；代理自动发现与 TUN 适配另行规划。
+
 ## 开发与文档
 
 构建和测试辅助脚本位于 `scripts/`。参见[GUI 安装与迁移指南](docs/b7-installation.md)、[GUI 使用说明](docs/gui-usage.md)、[管理 API v1](docs/management-api.md)、[传输契约](docs/transport-extensions.md)、[安全说明](SECURITY.md)和[第三方声明](THIRD_PARTY_NOTICES.md)。

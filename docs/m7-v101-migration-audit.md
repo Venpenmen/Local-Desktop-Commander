@@ -1,5 +1,7 @@
 # M7 与 v1.0.1 临时升级机制兼容审查（2026-11-29）
 
+> 历史兼容性审查：本文记录 v1.0.1 过渡期的升级器比较和迁移设计，不是当前 v1.1.1 更新操作说明。当前 GUI 安装、迁移和软件升级流程以 [b7-installation.md](b7-installation.md) 为准。
+
 ## 核对来源
 - 维护预发行：release/v1.0.1 @331aca5，`scripts/Upgrade-LDC.ps1`、`FirstRun-LDC.ps1`、`Build-v101-Assets.ps1`；主线独立验收 LocalDC-Archive/Releases/v1.0.1-final-candidate/ACCEPTANCE.md。
 - M7 集成起点：develop @71b95a0；单请求 PowerShell JSON 管理、每工作区实例密钥、B5 `version.install/verify/activate/remove`。
