@@ -1,13 +1,13 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 [CmdletBinding()]
 param([switch]$SkipGuiPublish,[ValidatePattern('^[A-Za-z0-9._-]{10,64}$')][string]$CandidateId='LocalDC-B7-RC-Windows-x64',[string]$OutputDirectory,[switch]$StableRelease)
 $ErrorActionPreference='Stop'
 $project=[IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
 if($StableRelease){
-    if($CandidateId -ne 'LDC-v1.2.0-Windows-x64' -or $SkipGuiPublish){throw 'INVALID_STABLE_RELEASE_BUILD'}
+    if($CandidateId -ne 'LDC-v1.2.1-Windows-x64' -or $SkipGuiPublish){throw 'INVALID_STABLE_RELEASE_BUILD'}
     if(@(& git -C $project status --porcelain).Count -gt 0 -or $LASTEXITCODE -ne 0){throw 'STABLE_RELEASE_REQUIRES_CLEAN_SOURCE'}
 }
-if(!$OutputDirectory){$OutputDirectory=Join-Path $project 'dist'}
+if(!$OutputDirectory){$OutputDirectory=Join-Path $project 'dist/v1.2.1'}
 $stage=Join-Path $OutputDirectory $CandidateId
 $zip=Join-Path $OutputDirectory ($CandidateId+'.zip')
 if((Test-Path -LiteralPath $stage) -or (Test-Path -LiteralPath $zip)){
@@ -61,14 +61,17 @@ foreach($cmd in @('Setup-LDC-GUI.cmd','Start-LDC-GUI.cmd','LDC-Manager.cmd','Mig
     [IO.File]::Copy($file,(Join-Path $stage $cmd),$false)
 }
 if($CandidateId -eq 'LDC-v1.1.1-Windows-x64'){Add-File 'docs/RELEASE-NOTES-v1.1.1.md'}
-if($CandidateId -eq 'LDC-v1.2.0-Windows-x64'){
+if($CandidateId -eq 'LDC-v1.2.1-Windows-x64'){
     $upgradeLauncher=Join-Path $PSScriptRoot 'Upgrade-Existing-LDC-GUI.cmd'
     [IO.File]::Copy($upgradeLauncher,(Join-Path $stage 'Upgrade-Existing-LDC-GUI.cmd'),$false)
 }
-if($CandidateId -eq 'LDC-v1.2.0-Windows-x64'){
+if($CandidateId -eq 'LDC-v1.2.1-Windows-x64'){
+    foreach($doc in 'quick-start','setup-chatgpt','setup-gemini','setup-domain','troubleshooting-user'){
+        foreach($suffix in '.md','.zh-CN.md'){Add-File ('docs/'+$doc+$suffix)}
+    }
     # Gemini's production runtime is shipped as locked source, never as live runtime/credentials.
     foreach($rel in @('transports/gemini/package.json','transports/gemini/package-lock.json',
-        'transports/gemini/manifest.json','docs/RELEASE-NOTES-v1.2.0.md',
+        'transports/gemini/manifest.json','docs/RELEASE-NOTES-v1.2.1.md',
         'docs/m1-gemini-unified-contract.md','docs/m2-observability.md')){Add-File $rel}
     foreach($module in (Get-ChildItem -LiteralPath (Join-Path $project 'transports/gemini') -Filter '*.mjs' -File |
         Where-Object { $_.Name -notmatch '\.test\.mjs$' })){
@@ -79,13 +82,19 @@ $head=(& git -C $project rev-parse HEAD).Trim()
 if($StableRelease -and (@(& git -C $project status --porcelain).Count -gt 0 -or $LASTEXITCODE -ne 0)){throw 'STABLE_RELEASE_REQUIRES_CLEAN_SOURCE'}
 $isRelease=($CandidateId -eq 'LDC-v1.1.0-Windows-x64')
 $isMaintenance=($CandidateId -eq 'LDC-v1.1.1-Windows-x64')
-$is120=($CandidateId -eq 'LDC-v1.2.0-Windows-x64')
-$metadata=[ordered]@{schema=1;product='Local Desktop Commander';version= $(if($isRelease){'1.1.0'}elseif($isMaintenance){'1.1.1'}elseif($is120){'1.2.0'}else{'B7-RC'});status=$(if($isRelease -or $StableRelease){'stable'}else{'release-candidate'});channel=$(if($is120 -and $StableRelease){'ChatGPT + Gemini Stable'}elseif($is120){'ChatGPT + Gemini candidate'}elseif($isRelease){'ChatGPT Stable'}else{'ChatGPT Stable candidate'})
+$is121=($CandidateId -eq 'LDC-v1.2.1-Windows-x64')
+$metadata=[ordered]@{schema=1;product='Local Desktop Commander';version= $(if($isRelease){'1.1.0'}elseif($isMaintenance){'1.1.1'}elseif($is121){'1.2.1'}else{'B7-RC'});status=$(if($isRelease -or $StableRelease){'stable'}else{'release-candidate'});channel=$(if($is121 -and $StableRelease){'ChatGPT + Gemini Stable'}elseif($is121){'ChatGPT + Gemini candidate'}elseif($isRelease){'ChatGPT Stable'}else{'ChatGPT Stable candidate'})
     originCommit=$head; sourceTreeDirty=(@(& git -C $project status --porcelain).Count -gt 0)
     GUI='win-x64/self-contained';requiresNode='20+'
-    supportedTransport=$(if($is120){@('openai','gemini')}else{'openai'});gemini=$(if($is120){'integrated Web MCP transport'}else{'independent Beta / no C6 or C7'})
+    supportedTransport=$(if($is121){@('openai','gemini')}else{'openai'});gemini=$(if($is121){'integrated Web MCP transport'}else{'independent Beta / no C6 or C7'})
     firstRun='Setup-LDC-GUI.cmd';manager='LDC-Manager.cmd';guiLauncher='Start-LDC-GUI.cmd';updateLauncher='Update-LDC-GUI.cmd';migrationLauncher='Migrate-LDC-GUI.cmd'}
-$manifestName=if($isRelease -or $isMaintenance -or $is120){'LDC-RELEASE-MANIFEST.json'}else{'B7-RC-MANIFEST.json'}
+if($is121){
+ $metadata.retiredFiles=@(
+  @{path='docs/RELEASE-NOTES-v1.1.1.md';sha256='71E1BBEC724774AE697BC5E520B13D776E5B20267CCAF2EAE918298A8C9DA664'},
+  @{path='docs/RELEASE-NOTES-v1.2.0.md';sha256='6F79398DCD41D74F4FD1EA484D076E740F46ABC9A685C1175E47C8A486C00EDA'}
+ )
+}
+$manifestName=if($isRelease -or $isMaintenance -or $is121){'LDC-RELEASE-MANIFEST.json'}else{'B7-RC-MANIFEST.json'}
 [IO.File]::WriteAllText((Join-Path $stage $manifestName),
     ($metadata|ConvertTo-Json -Depth 8),(New-Object Text.UTF8Encoding($false)))
 foreach($sensitive in @('engine/profile.local.yaml','engine/allowed-root.txt','engine/access-mode.txt',
@@ -99,6 +108,10 @@ foreach($file in $all){
     if($file.Attributes -band [IO.FileAttributes]::ReparsePoint){throw ('REPARSE_IN_PACKAGE: '+$file.FullName)}
     if($file.Name -match '(?i)(\.dpapi$|\.env$|^token\.json$|^credentials\.json$)'){throw 'SENSITIVE_FILE_NAME'}
 }
+$listing=foreach($file in $all){
+    (Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant()+'  '+$file.FullName.Substring($stage.Length+1).Replace('\','/')
+}
+[IO.File]::WriteAllLines((Join-Path $OutputDirectory ($CandidateId+'-FILES.sha256')),[string[]]$listing,[Text.UTF8Encoding]::new($false))
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -CompressionLevel Optimal
 if(!(Test-Path -LiteralPath $zip -PathType Leaf)){throw 'B7_ARCHIVE_MISSING'}
 $sha=(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash

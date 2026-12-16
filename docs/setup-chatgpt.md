@@ -1,5 +1,7 @@
 # Connect ChatGPT from scratch
 
+Choose 1 for ChatGPT, 2 for Gemini, or 3 for both. Gemini alone requires no OpenAI Tunnel ID. Run Setup again to add another channel.
+
 [简体中文](setup-chatgpt.zh-CN.md) · [Quick start](quick-start.md)
 
 OpenAI Secure MCP Tunnel connects ChatGPT to LDC through outbound HTTPS. No public domain, server or inbound port forwarding is needed. LDC includes the tunnel client and manages it directly; do not initialize a second upstream client.

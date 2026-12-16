@@ -1,10 +1,10 @@
 @echo off
 setlocal
 chcp 65001 >nul
-rem Run THIS launcher from the extracted v1.2.0 package, not from the old installed v1.1.1.
+rem Run THIS launcher from the extracted v1.2.1 package, not from the old installed v1.1.1.
 set "LDC_PACKAGE_ROOT=%~dp0"
 if not exist "%LDC_PACKAGE_ROOT%scripts\Update-LDC-GUI.ps1" (
-  echo v1.2.0 package updater missing. Re-extract the complete release ZIP.
+  echo v1.2.1 package updater missing. Re-extract the complete release ZIP.
   exit /b 1
 )
 if not exist "%LDC_PACKAGE_ROOT%LDC-RELEASE-MANIFEST.json" (
@@ -19,7 +19,7 @@ if not exist "%TARGET%\GUI\LocalDC.Gui.exe" (
   exit /b 2
 )
 set "PACKAGE_ZIP=%~2"
-if "%PACKAGE_ZIP%"=="" set /p "PACKAGE_ZIP=Enter the original v1.2.0 ZIP path: "
+if "%PACKAGE_ZIP%"=="" set /p "PACKAGE_ZIP=Enter the original v1.2.1 ZIP path: "
 if "%PACKAGE_ZIP%"=="" exit /b 2
 if not exist "%PACKAGE_ZIP%" (
   echo Release ZIP not found.
@@ -30,7 +30,7 @@ if "%EXPECTED_SHA256%"=="" set /p "EXPECTED_SHA256=Enter independently published
 if "%EXPECTED_SHA256%"=="" exit /b 2
 echo.
 echo Upgrading EXISTING installation: "%TARGET%"
-echo Using updater from extracted v1.2.0 package: "%LDC_PACKAGE_ROOT%"
+echo Using updater from extracted v1.2.1 package: "%LDC_PACKAGE_ROOT%"
 echo Ensure the target ChatGPT and Gemini channels and its GUI are stopped.
 rem Do not use -Accept; the updater performs its own confirmation and live-process check.
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%LDC_PACKAGE_ROOT%scripts\Update-LDC-GUI.ps1" -Target "%TARGET%" -PackageZip "%PACKAGE_ZIP%" -ExpectedSha256 "%EXPECTED_SHA256%"
@@ -38,5 +38,5 @@ if errorlevel 1 (
   echo Upgrade failed or was cancelled. Review the updater diagnostics and backups.
   exit /b 1
 )
-echo Upgrade completed. Run Setup-LDC-GUI.cmd in the target directory once to install Gemini dependencies.
+echo Check the updater result before starting. Use Setup to add a provider.
 exit /b 0

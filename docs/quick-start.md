@@ -1,4 +1,6 @@
-# Quick start (Windows v1.2.0)
+# Quick start (Windows v1.2.1)
+
+> For isolated testing only. Verify the commit and ZIP digest against the acceptance record. Latest links below refer to the public stable release, which differs from this build.
 
 [简体中文](quick-start.zh-CN.md) · [Home](../README.md)
 
@@ -8,22 +10,22 @@ LDC executes MCP requests on your computer. Installation alone does not establis
 
 - ChatGPT: obtain a Tunnel ID and Runtime Key in the first two sections of [ChatGPT setup](setup-chatgpt.md).
 - Gemini: check [custom-app eligibility](https://support.google.com/gemini/answer/17209137) and read [Gemini setup](setup-gemini.md). For Cloudflare Named, prepare [a domain and DNS](setup-domain.md).
-- v1.2.0 limitation: initial Setup requires an existing OpenAI Tunnel ID (`tunnel_…`). There is no separate Gemini-only initialization path. Do not invent an ID. An initialized installation can run Gemini without starting ChatGPT.
+- Choose 1 for ChatGPT, 2 for Gemini, or 3 for both. Gemini alone requires no OpenAI Tunnel ID. Run Setup again to add another channel.
 
 ## 2. Download and install
 
 1. Install a supported Windows x64 LTS (20 or newer) from [Node.js](https://nodejs.org/en/download/). Open a new PowerShell window and check `node --version` and `npm.cmd --version`.
 2. Download the Windows x64 ZIP and SHA256SUMS.txt for the same version from [GitHub Releases](https://github.com/Venpenmen/Local-Desktop-Commander/releases/latest), not the source-code archive.
-3. Open PowerShell in the download directory (v1.2.0 example):
+3. Open PowerShell in the download directory (v1.2.1 example):
 
 ```powershell
-Get-FileHash -LiteralPath ".\LDC-v1.2.0-Windows-x64.zip" -Algorithm SHA256
+Get-FileHash -LiteralPath ".\LDC-v1.2.1-Windows-x64.zip" -Algorithm SHA256
 ```
 
 Compare against the independently published release checksum. If different, obtain a fresh copy before executing anything.
 
 4. Extract into a normal directory, e.g. `D:\LocalDC`, outside Git worktrees and junctions. Create a test workspace such as `D:\LDC-Workspace`.
-5. Run `Setup-LDC-GUI.cmd`. It checks the environment and installs locked npm dependencies (network or trusted cache required). Enter the existing root and Tunnel ID, choose Files (F) or Terminal (T), and confirm Y. Accept a migration prompt only if intended.
+5. Run Setup-LDC-GUI.cmd. Supply the authorized directory and Tunnel ID only when adding ChatGPT. Files is the default.
 
 ## 3. Choose permissions and connect
 
@@ -50,7 +52,7 @@ Check the actual file, returned content and GUI activity. Expect 14 or 21 tools 
 
 Run `Start-LDC-GUI.cmd`. Closing the window leaves services running; stop the intended channel from the GUI. For permission or mode changes, stop it, save, restart and refresh or reconnect the client. Gemini may require renewed OAuth authorization.
 
-### v1.1.1 to v1.2.0
+### v1.1.1 to v1.2.1
 
 1. Verify and separately extract the new ZIP. Finish active work, stop target channels and close the GUI.
 2. Run `Upgrade-Existing-LDC-GUI.cmd` from the new package. Supply the old directory, original ZIP path and trusted SHA-256, then confirm.

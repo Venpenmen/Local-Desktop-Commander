@@ -25,10 +25,12 @@ function Get-LdcSnapshot {
     $expected = $null
     switch ($actual.Mode) { files { $expected = $actual.Version.FilesTools }; terminal { $expected = $actual.Version.TerminalTools } }
     $config = Get-LdcConfiguration
+    $chatInitialized=[bool]$config.tunnelId -and (Test-Path -LiteralPath (Join-Path $script:Project 'engine/allowed-root.txt') -PathType Leaf)
     [ordered]@{
         instance=@{id=$script:Instance.id; key=$script:Instance.key; transport=$script:Instance.transport}
         observedUtc=[datetime]::UtcNow.ToString('o')
         actual=@{state=$state; version=$actual.Version.Id; mode=$actual.Mode; pid=$actual.Pid; birth=$actual.Birth}
+        installation=@{chatgpt=@{initialized=$chatInitialized;configured=($chatInitialized -and $script:Instance.transport -eq 'openai' -and (Get-LdcOpenAiSettings).credentialConfigured);dependenciesPresent=(Test-Path -LiteralPath (Join-Path $script:Project 'engine/upstream/node_modules/@modelcontextprotocol/sdk/package.json'))}}
         configuration=$config
         fileAccess=@{
             actual=$actual.FileAccess
@@ -36,7 +38,7 @@ function Get-LdcSnapshot {
             restartRequired=($actual.State -eq 'running' -and $actual.FileAccess -and $actual.Version.Id -eq $config.target.version -and
                 ($actual.FileAccess.mode -ne $config.accessModes[$config.target.version] -or $actual.FileAccess.allowedRoot -ne $config.roots[$config.target.version]))
         }
-        readiness=@{local=$actual.Health.Ready -eq 200; expectedTools=$expected; remoteInvocation='unverified'}
+        readiness=@{control=$actual.Health.Control;discovery=$actual.Health.McpState;public='unknown';local=$actual.Health.Ready -eq 200; expectedTools=$expected; remoteInvocation='unverified'}
         transports=@(Get-LdcTransportDescriptors $actual.Health)
         gemini=(Get-LdcGeminiSnapshot)
         task=Get-LdcRecentTask
@@ -135,10 +137,18 @@ function Invoke-LdcRequest {
     $id = if ($Request.id -is [string] -and $Request.id -cmatch '^[a-zA-Z0-9-]{1,64}$') { $Request.id }
     $operation = [string]$Request.operation
     $script:LdcRequestTaskId = $null
+    $maintenanceLock=$null
     $reply = [ordered]@{protocol=1; id=$id; ok=$false}
     try {
         if ($null -eq $id -or $operation -cnotmatch '^[a-z.]+$') { throw 'INVALID_REQUEST' }
         if ($Request.protocol -cne 1) { throw 'UNSUPPORTED_PROTOCOL' }
+        if($operation -in 'start','restart','rollback','version.activate','gemini.start','gemini.restart','select','root.set','access.set','network.set','tunnel.set','version.install','version.remove','credential.set','credential.clear','gemini.proxy.set','gemini.config.set','gemini.tunnel.provider.set','gemini.tunnel.credential.set','gemini.tunnel.credential.clear','gemini.oauth.register','gemini.oauth.arm','gemini.oauth.revoke'){
+            . (Join-Path $script:Project 'management/LDC-Installation.ps1')
+            $maintenanceLock=Enter-LdcMaintenance $script:Project
+            if(Test-Path -LiteralPath (Join-Path $script:Project '.ldc-maintenance.json')){throw 'RECOVERY_REQUIRED'}
+        }
+        if ($operation -in 'start','restart' -and $script:Instance.transport -eq 'openai' -and (!(Get-LdcOpenAiTunnelId) -or !(Test-Path -LiteralPath (Join-Path $script:Project 'engine/allowed-root.txt') -PathType Leaf))){throw 'PROVIDER_SETUP_REQUIRED'}
+        if ($operation -in 'gemini.start','gemini.restart' -and !(Test-Path -LiteralPath (Join-Path $script:GeminiPackageDir 'node_modules/@modelcontextprotocol/sdk/package.json'))){throw 'PROVIDER_SETUP_REQUIRED'}
         if ($Request.instance -and $Request.instance -cne $script:Instance.key) { throw 'INSTANCE_MISMATCH' }
         if ($script:Instance.transport -eq 'local-dev' -and $operation -in 'network.set','network.prompt','tunnel.set','credential.set','credential.clear','credential.configure','credential.forget','diagnose') {
             throw 'UNSUPPORTED_ON_INSTANCE'
@@ -151,7 +161,7 @@ function Invoke-LdcRequest {
                 'gemini.tunnel.credential.set','gemini.tunnel.credential.clear','gemini.tunnel.check',
                 'gemini.oauth.status','gemini.oauth.register','gemini.oauth.arm','gemini.oauth.revoke','gemini.logs')
                 if ($script:Instance.transport -eq 'local-dev') { $operations = @($operations | Where-Object { $_ -notin 'diagnose','network.set','tunnel.set','credential.set','credential.clear' }) }
-                @{protocol=1; operations=$operations; transports=@(Get-LdcTransportDescriptors $null)}
+                @{protocol=1; features=@('providerInitialization','proxyModes','maintenanceJournal'); operations=$operations; transports=@(Get-LdcTransportDescriptors $null)}
             }
             state { Get-LdcSnapshot }
             'config.get' { Get-LdcConfiguration }
@@ -179,7 +189,7 @@ function Invoke-LdcRequest {
         $reply.ok = $true
     } catch {
         $code = $_.Exception.Message
-        if ($code -cnotmatch '^(INSTANCE_MISMATCH|UNSUPPORTED_ON_INSTANCE|INVALID_REQUEST|INVALID_MANIFEST|INVALID_ARGUMENT|INVALID_ROOT|INVALID_ACCESS_MODE|ACCESS_BUSY|ACCESS_UNAVAILABLE|UNSUPPORTED_PROTOCOL|UNKNOWN_OPERATION|CONFIRMATION_REQUIRED|REVISION_CONFLICT|BUSY|INTERACTIVE_REQUIRED|TASK_NOT_FOUND|INVALID_PACKAGE|PACKAGE_HASH_MISMATCH|VERSION_EXISTS|VERSION_PROTECTED|VERSION_UNVERIFIED|UPGRADE_ROLLED_BACK|RECOVERY_FAILED|OPERATION_FAILED|ELEVATED_CONFIRMATION_REQUIRED|ISSUER_CHANGE_REQUIRES_REAUTHORIZE|OAUTH_GATEWAY_NOT_RUNNING|TUNNEL_NOT_RUNNING|INVALID_CONFIG|INVALID_TOOLS|INVALID_TUNNEL_CONFIGURATION|INVALID_HTTPS_ISSUER|NAMED_TOKEN_MISSING|INVALID_TUNNEL_CREDENTIAL|OAUTH_ISSUER_NOT_CONFIGURED|STOP_BEFORE_CHANGE|INSTANCE_BUSY|PROVIDER_DOES_NOT_USE_CREDENTIALS|GEMINI_PROXY_UNSUPPORTED|GEMINI_START_TIMEOUT|HOST_STOPPING)$') { $code = 'OPERATION_FAILED' }
+        if ($code -cnotmatch '^(PROVIDER_SETUP_REQUIRED|INSTALL_BUSY|RECOVERY_REQUIRED|INSTANCE_MISMATCH|UNSUPPORTED_ON_INSTANCE|INVALID_REQUEST|INVALID_MANIFEST|INVALID_ARGUMENT|INVALID_ROOT|INVALID_ACCESS_MODE|ACCESS_BUSY|ACCESS_UNAVAILABLE|UNSUPPORTED_PROTOCOL|UNKNOWN_OPERATION|CONFIRMATION_REQUIRED|REVISION_CONFLICT|BUSY|INTERACTIVE_REQUIRED|TASK_NOT_FOUND|INVALID_PACKAGE|PACKAGE_HASH_MISMATCH|VERSION_EXISTS|VERSION_PROTECTED|VERSION_UNVERIFIED|UPGRADE_ROLLED_BACK|RECOVERY_FAILED|OPERATION_FAILED|ELEVATED_CONFIRMATION_REQUIRED|ISSUER_CHANGE_REQUIRES_REAUTHORIZE|OAUTH_GATEWAY_NOT_RUNNING|TUNNEL_NOT_RUNNING|INVALID_CONFIG|INVALID_TOOLS|INVALID_TUNNEL_CONFIGURATION|INVALID_HTTPS_ISSUER|NAMED_TOKEN_MISSING|INVALID_TUNNEL_CREDENTIAL|OAUTH_ISSUER_NOT_CONFIGURED|STOP_BEFORE_CHANGE|INSTANCE_BUSY|PROVIDER_DOES_NOT_USE_CREDENTIALS|GEMINI_PROXY_UNSUPPORTED|GEMINI_START_TIMEOUT|HOST_STOPPING)$') { $code = 'OPERATION_FAILED' }
         $msg = if ($script:LdcErrors.ContainsKey($code)) { $script:LdcErrors[$code] } else { $code }
         $reply.error = @{code=$code; message=$msg}
         if ($script:LdcRequestTaskId) { $reply.error.taskId = $script:LdcRequestTaskId }
@@ -190,6 +200,7 @@ function Invoke-LdcRequest {
             } catch {}
         }
     }
+    if($maintenanceLock){$maintenanceLock.ReleaseMutex();$maintenanceLock.Dispose()}
     $reply
 }
 
@@ -222,6 +233,9 @@ $script:LdcErrors = @{
     ISSUER_CHANGE_REQUIRES_REAUTHORIZE='更换公网 Issuer 将使现有 OAuth 授权失效，需勾选重置授权并重新关联 Gemini。'
     OAUTH_GATEWAY_NOT_RUNNING='Gemini OAuth 网关未运行，请先以 OAuth 模式启动 Gemini 通道。'
     TUNNEL_NOT_RUNNING='Gemini 公网隧道未运行，无法执行公网探测。'
+    PROVIDER_SETUP_REQUIRED='请先通过 Setup 添加或修复此通道。'
+    INSTALL_BUSY='安装正在维护，请稍后重试。'
+    RECOVERY_REQUIRED='上次维护尚未结束，请从同一新版安装包运行恢复。'
     INVALID_CONFIG='Gemini 目标配置无效，请检查权限模式、工具模式与授权目录。'
     INVALID_TOOLS='Gemini 工具白名单无效。'
     INVALID_TUNNEL_CONFIGURATION='Gemini 公网隧道配置无效，请检查提供商、HTTPS 域名与本地端口。'

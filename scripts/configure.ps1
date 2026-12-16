@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 [CmdletBinding()]
 param(
     [string]$AuthorizedDirectory,
@@ -23,7 +23,7 @@ if(!$TunnelId) { $TunnelId=Read-Host 'Existing OpenAI Tunnel ID' }
 if($TunnelId -notmatch '^tunnel_[a-zA-Z0-9_-]{8,100}$') { throw 'INVALID_TUNNEL_ID' }
 $modeChoice=Read-Host 'Default tools: F = Files (14 tools), T = Terminal (21 tools) [F]'
 if([string]::IsNullOrWhiteSpace($modeChoice) -or $modeChoice.Trim().ToUpperInvariant() -eq 'F') { $Mode='files' }
-elseif($modeChoice.Trim().ToUpperInvariant() -eq 'T') { $Mode='terminal' }
+elseif($modeChoice.Trim().ToUpperInvariant() -eq 'T') { Write-Warning 'Terminal commands run as the current Windows user, even in Restricted mode.'; $Mode='terminal' }
 else { throw 'INVALID_DEFAULT_TOOL_MODE' }
 $canonical=& node (Join-Path $root 'engine/stdio.mjs') --check-root $AuthorizedDirectory
 if($LASTEXITCODE -ne 0 -or !$canonical) { throw 'AUTHORIZED_DIRECTORY_VALIDATION_FAILED' }

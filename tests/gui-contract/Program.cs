@@ -7,6 +7,34 @@ var pathArg = args.FirstOrDefault(a => !a.StartsWith("--", StringComparison.Ordi
 if (pathArg is not null) workspace = Path.GetFullPath(pathArg);
 var client = new ManagementClient(workspace);
 static void Require(bool value, string description) {if(!value)throw new Exception("FAIL "+description);Console.WriteLine("PASS "+description);}
+if (args.Contains("--v121"))
+{
+    var center = new M2ActivityCenter();
+    using var trace = JsonDocument.Parse("""
+    {"schema":1,"events":[
+      {"provider":"gemini","engine_pid":1,"execution_id":"e","event_type":"execution.completed","seq":8,"status":"completed"},
+      {"provider":"gemini","engine_pid":1,"execution_id":"e","request_id":"r","event_type":"execution.started","status":"running","seq":5,"arg_summary":{"pid":11}},
+      {"provider":"gemini","engine_pid":1,"request_id":"r","event_type":"request.received","seq":1,"tool_name":"start_process","arg_summary":{"executable":"node","command":"DO_NOT_STORE"}},
+      {"provider":"openai","engine_pid":1,"request_id":"r","event_id":"same","duration_ms":null,"exit_code":null,"event_type":"request.completed","arg_summary":{"source":"a","destination":"b"}},
+      {"provider":"openai","engine_pid":2,"request_id":"r","event_id":"same","event_type":"request.completed","arg_summary":{"file_count":3}}
+    ]}
+    """);
+    center.ApplyApiResponse(trace.RootElement);
+    using var nullable = JsonDocument.Parse("""
+    {"events":[
+      {"engine_pid":3,"provider":"openai","request_id":"file","event_type":"request.received","tool_name":"read_file","duration_ms":null,"arg_summary":{"target":"report.txt"}},
+      {"engine_pid":3,"provider":"openai","request_id":"file","event_type":"request.completed","tool_name":"read_file","duration_ms":15,"arg_summary":null,"status":"completed"}
+    ]}
+    """);
+    var files=new M2ActivityCenter();
+    files.ApplyApiResponse(nullable.RootElement);
+    Require(files.Rows.Single().TargetSummary=="report.txt" && files.Rows.Single().DurationMs==15,"nullable receipt duration preserves object");
+    Require(center.TotalCount==3,"scoped request identity and execution reconciliation");
+    Require(center.Rows.Any(r=>r.TargetSummary=="a → b"), "move endpoints");
+    Require(center.Rows.Any(r=>r.TargetSummary=="3 个文件"), "batch count");
+    Require(center.Rows.Any(r=>r.ExecutionStatus=="completed" && r.TargetSummary=="node" && !r.ArgSummary.Contains("DO_NOT_STORE")), "late args and terminal state");
+    return;
+}
 if (m2Only)
 {
     var m2State = await client.RequestAsync("state");

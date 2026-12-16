@@ -61,14 +61,21 @@ public partial class MainWindow : Window
             try { vm.ApplyLogLocations(await client.RequestAsync("logs")); }
             catch { /* logs are a secondary diagnostic, not a startup dependency */ }
         };
+        InitializeRecovery();
+        StateChanged += async (_,_) =>
+        {
+            timer.Interval = TimeSpan.FromSeconds(WindowState == WindowState.Minimized ? 30 : 3);
+            if (WindowState != WindowState.Minimized && !closing && !vm.Busy) await Refresh(false);
+        };
         timer.Tick += async (_, _) =>
         {
             if (closing || vm.Busy) return;
             await Refresh(false);
+            if (WindowState == WindowState.Minimized) return;
             if (Pages.SelectedIndex == 3 && logCenter.Follow) await FetchLogsAsync();
             if (Pages.SelectedIndex == 4) await RefreshVersions(false);
         };
-        Closed += (_, _) => { closing = true; timer.Stop(); packageCheckCancel?.Cancel(); };
+        Closed += (_, _) => { closing = true; StopRecovery(); timer.Stop(); packageCheckCancel?.Cancel(); };
     }
 
     private void ThemeSelector_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
@@ -127,6 +134,7 @@ public partial class MainWindow : Window
         if (!closing)
         {
             vm.Apply(snapshot);
+            ShowEvidence();
             ScheduleInspection();
         }
     }

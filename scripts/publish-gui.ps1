@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 param([switch]$StableRelease)
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
@@ -18,7 +18,7 @@ Copy-Item -LiteralPath (Join-Path $project 'gui\tool-diff.mjs') -Destination (Jo
 Copy-Item -LiteralPath (Join-Path $project 'gui\tool-catalog.mjs') -Destination (Join-Path $diagnostics 'tool-catalog.mjs') -Force
 $manifest = [ordered]@{
     component = 'LocalDC management GUI'
-    version = '1.2.0'
+    version = '1.2.1'
     channel = $(if($StableRelease){'stable'}else{'release-candidate'})
     mode = 'win-x64/self-contained'
     requires = 'management/LDC-CLI.ps1 in the installation selected by --root'

@@ -37,7 +37,7 @@ public partial class MainWindow
         };
         activityTimer.Tick += async (_, _) =>
         {
-            if (closing || !IsActivityTabSelected || !activityCenter.AutoRefresh) return;
+            if (closing || WindowState == WindowState.Minimized || !IsActivityTabSelected || !activityCenter.AutoRefresh) return;
             var geminiState = vm.Get("gemini", "state");
             var stateChanged = !string.Equals(geminiState, lastObservedGeminiState, StringComparison.Ordinal);
             var discoveryDue = stateChanged || (DateTime.UtcNow - lastDirDiscoveryUtc).TotalSeconds >= 5;

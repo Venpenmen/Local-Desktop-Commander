@@ -1,4 +1,6 @@
-# LDC 快速入门（Windows v1.2.0）
+# LDC 快速入门（Windows v1.2.1）
+
+> 此开发版仅供隔离验收。请核对验收记录中的提交号与 ZIP 摘要。下文的 Latest 链接指向公开稳定版，不能用于取得本验收包。
 
 [English](quick-start.md) · [返回首页](../README.zh-CN.md)
 
@@ -8,22 +10,22 @@ LDC 在电脑上运行，执行 MCP 客户端发出的工具调用。安装软�
 
 - ChatGPT：先按 [ChatGPT 接入指南](setup-chatgpt.zh-CN.md) 前两节取得 Tunnel ID 和 Runtime Key。
 - Gemini：确认 [自定义应用资格](https://support.google.com/gemini/answer/17209137)，阅读 [Gemini 接入](setup-gemini.zh-CN.md)。选择 Cloudflare Named 时，先准备 [域名与 DNS](setup-domain.zh-CN.md)。
-- v1.2.0 安装限制：首次 Setup 必须填写已有 OpenAI Tunnel ID（`tunnel_…`），没有独立 Gemini-only 初始化入口。没有有效 Tunnel 时，不能完成本版标准新装流程；不要填伪造 ID。已初始化实例可只启动 Gemini。
+- Setup 选 1 仅 ChatGPT、2 仅 Gemini、3 双端。仅 Gemini 无需 OpenAI Tunnel ID。重新运行 Setup 可增配另一端。
 
 ## 2. 下载与安装
 
 1. 从 [Node.js 官方下载页](https://nodejs.org/en/download/) 安装 Windows x64 的受支持 LTS（至少 20）。重新打开 PowerShell，检查 `node --version` 和 `npm.cmd --version`。
 2. 从 [GitHub Releases](https://github.com/Venpenmen/Local-Desktop-Commander/releases/latest) 下载同版 Windows x64 ZIP 与 SHA256SUMS.txt，不要选择 Source code ZIP。
-3. 在下载目录打开 PowerShell，计算哈希（以下以 v1.2.0 为例）：
+3. 在下载目录打开 PowerShell，计算哈希（以下以 v1.2.1 为例）：
 
 ```powershell
-Get-FileHash -LiteralPath ".\LDC-v1.2.0-Windows-x64.zip" -Algorithm SHA256
+Get-FileHash -LiteralPath ".\LDC-v1.2.1-Windows-x64.zip" -Algorithm SHA256
 ```
 
 与官方发行校验文件中的摘要核对，必须一致。若不一致，重新下载，不运行包内程序。
 
 4. 解压到普通目录，例如 `D:\LocalDC`，避开 Git 工作区和 Junction。创建一个已存在的测试工作区，例如 `D:\LDC-Workspace`。
-5. 双击 `Setup-LDC-GUI.cmd`。它检查环境并安装锁定 npm 依赖（需要网络或可信缓存）。按提示填授权目录、Tunnel ID、Files（F）或 Terminal（T），确认 Y。仅在确实需要迁移时接受旧版迁移提示。
+5. 双击 Setup-LDC-GUI.cmd，按所选端安装依赖。选择 ChatGPT 时再填写授权目录和 Tunnel ID，默认 Files。
 
 ## 3. 选择权限并连接
 
@@ -50,7 +52,7 @@ Get-FileHash -LiteralPath ".\LDC-v1.2.0-Windows-x64.zip" -Algorithm SHA256
 
 双击 `Start-LDC-GUI.cmd`。关闭窗口不停止服务；需要停止时使用 GUI。变更权限或工具模式时先停止对应通道，保存并启动，再刷新客户端工具或重新关联。Gemini 可能需要重新授权。
 
-### v1.1.1 升级到 v1.2.0
+### v1.1.1 升级到 v1.2.1
 
 1. 下载、校验并单独解压新 ZIP。完成正在执行的任务，停止目标通道并关闭 GUI。
 2. 从新包根目录运行 `Upgrade-Existing-LDC-GUI.cmd`，填写旧安装路径、原 ZIP 完整路径和可信 SHA-256，确认升级。

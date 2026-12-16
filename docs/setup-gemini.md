@@ -1,8 +1,10 @@
 # Connect Gemini Web to LDC
 
+Choose 1 for ChatGPT, 2 for Gemini, or 3 for both. Gemini alone requires no OpenAI Tunnel ID. Run Setup again to add another channel.
+
 [简体中文](setup-gemini.zh-CN.md) · [Quick start](quick-start.md)
 
-Gemini reaches LDC over public HTTPS and uses OAuth / PKCE for authorization. A fixed Cloudflare Named Tunnel is recommended. This guide assumes a v1.2.0 GUI installation initialized via [Setup](quick-start.md). Gemini configuration is independent of ChatGPT.
+Gemini reaches LDC over public HTTPS and uses OAuth / PKCE for authorization. A fixed Cloudflare Named Tunnel is recommended. This guide assumes a v1.2.1 GUI installation initialized via [Setup](quick-start.md). Gemini configuration is independent of ChatGPT.
 
 ## 1. Check eligibility and choose a provider
 
@@ -58,7 +60,7 @@ Save tunnel configuration, paste your Cloudflare token into the local password f
 
 1. In [Gemini Web](https://gemini.google.com/), follow [custom-app setup](https://support.google.com/gemini/answer/17209137) to Connected Apps / Custom apps. Enter `https://your-actual-hostname/mcp`. Open advanced OAuth settings and copy the exact Google callback URL provided by Gemini.
 2. In LDC's Connection Management → OAuth / PKCE authorization panel, paste the callback and register it. LDC generates a local client ID and secret. Use the actual supported Google HTTPS callback.
-3. **The v1.2.0 GUI does not expose a Client Secret display button.** On your own Windows computer, open a local PowerShell window in the installed LDC root and run this read-only command to display the two manual-client credentials for the default hosted installation. It uses the project's DPAPI reader without changing authorization or starting another host. Do not run it via AI tools, record its output, redirect it or share it. If state is missing, confirm the callback was registered and the directory is correct.
+3. **The v1.2.1 GUI does not expose a Client Secret display button.** On your own Windows computer, open a local PowerShell window in the installed LDC root and run this read-only command to display the two manual-client credentials for the default hosted installation. It uses the project's DPAPI reader without changing authorization or starting another host. Do not run it via AI tools, record its output, redirect it or share it. If state is missing, confirm the callback was registered and the directory is correct.
 
 ```powershell
 node --input-type=module -e "import { createSecretStore } from './transports/gemini/secret-store.mjs'; import { existsSync } from 'node:fs'; const p='./management/runtime/gemini/gemini-hosted'; if(!existsSync(p+'/credentials/oauth-state.dpapi')) throw Error('OAuth state not found'); const m=createSecretStore(p).read().manual; if(!m) throw Error('Register callback first'); console.log('Client ID: '+m.client_id); console.log('Client Secret: '+m.client_secret);"

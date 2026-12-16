@@ -22,14 +22,26 @@ function Convert-GeminiProxyAddress($Address) {
 function Get-GeminiProxy {
     $saved = Read-LdcJson $script:GeminiProxyPath
     if ($null -eq $saved -and ![IO.File]::Exists($script:GeminiProxyPath)) {
-        return @{enabled=$false; address=$null; revision='initial'}
+        return @{mode='direct';enabled=$false; address=$null; revision='initial'}
     }
     if ($saved.enabled -isnot [bool] -or !$saved.revision -or ($saved.enabled -and !$saved.address)) {
         throw 'INVALID_CONFIG'
     }
-    @{enabled=$saved.enabled; address=(Convert-GeminiProxyAddress $saved.address); revision=$saved.revision}
+    @{mode=$(if($saved.mode -eq 'auto'){'auto'}elseif($saved.enabled){'manual'}else{'direct'});enabled=$saved.enabled; address=(Convert-GeminiProxyAddress $saved.address); revision=$saved.revision}
 }
 
+function Resolve-GeminiRoute {
+    . $script:LdcOpenAiHelper
+    Assert-StorePath
+    foreach($route in @(Get-AutoRoutes 'gemini') | Select-Object -First 4){
+        $status=& curl.exe --disable --silent --output NUL --write-out '%{http_code}' --connect-timeout 2 --max-time 4 --noproxy 'localhost,127.0.0.1' --proxy $route 'https://gemini.google.com/'
+        if($LASTEXITCODE -eq 0 -and $status -match '^[23]\d\d$'){
+            Save-StoreText (Join-Path $store 'gemini.last-route') $route
+            return @{enabled=$true;address=$route}
+        }
+    }
+    return @{enabled=$false;address=$null}
+}
 function Assert-GeminiProxySupport($Settings) {
     if (!$Settings.enabled) { return }
     $node = Get-LdcGeminiNodePath
@@ -44,7 +56,9 @@ function Set-GeminiProxy($Settings) {
     $address = Convert-GeminiProxyAddress $Settings.address
     if ($Settings.enabled -and !$address) { throw 'INVALID_ARGUMENT' }
     Assert-GeminiProxySupport $Settings
-    $next = @{enabled=$Settings.enabled; address=$address; revision=[guid]::NewGuid().ToString('N')}
+    if($Settings.mode -and $Settings.mode -notin 'direct','manual','auto'){throw 'INVALID_ARGUMENT'}
+    if($Settings.mode -and (($Settings.mode -eq 'manual') -ne $Settings.enabled)){throw 'INVALID_ARGUMENT'}
+    $next = @{mode=$(if($Settings.mode -eq 'auto'){'auto'}elseif($Settings.enabled){'manual'}else{'direct'});enabled=$Settings.enabled; address=$address; revision=[guid]::NewGuid().ToString('N')}
     Write-LdcJson $script:GeminiProxyPath $next
     $next
 }
@@ -95,16 +109,18 @@ function Invoke-LdcGeminiAdmin {
 
     $proc = [System.Diagnostics.Process]::Start($psi)
     try {
+        $outTask = $proc.StandardOutput.ReadToEndAsync()
+        $errTask = $proc.StandardError.ReadToEndAsync()
         $writer = New-Object System.IO.StreamWriter($proc.StandardInput.BaseStream, $script:Utf8)
         $writer.WriteLine($payload)
         $writer.Flush()
         $writer.Close()
-        $stdout = $proc.StandardOutput.ReadToEnd()
-        $null = $proc.StandardError.ReadToEnd()
         if (!$proc.WaitForExit(20000)) {
             try { $proc.Kill() } catch {}
             throw 'OPERATION_FAILED'
         }
+        if (!$outTask.Wait(2000) -or !$errTask.Wait(2000)) { throw 'OPERATION_FAILED' }
+        $stdout=$outTask.Result
     } finally {
         $proc.Dispose()
     }
@@ -215,6 +231,15 @@ function Get-LdcGeminiObservation {
 }
 
 function Get-LdcGeminiSnapshot {
+    $snap=Read-LdcGeminiSnapshot
+    $snap.observedUtc=[datetime]::UtcNow.ToString('o')
+    $snap.initialized=(Test-Path -LiteralPath (Join-Path $script:Project 'management/gemini.initialized')) -or (Test-Path -LiteralPath (Join-Path $script:GeminiPackageDir 'node_modules/@modelcontextprotocol/sdk/package.json'))
+    $snap.dependenciesPresent=Test-Path -LiteralPath (Join-Path $script:GeminiPackageDir 'node_modules/@modelcontextprotocol/sdk/package.json')
+    $snap.configured=[bool]$snap.connection.targetIssuer
+    $snap.remoteInvocation='unverified'
+    return $snap
+}
+function Read-LdcGeminiSnapshot {
     $obs = Get-LdcGeminiObservation
     if ($obs.State -eq 'running' -and $obs.LiveStatus) {
         $s = $obs.LiveStatus
@@ -236,7 +261,9 @@ function Get-LdcGeminiSnapshot {
         }
     }
     $offline = $null
-    try { $offline = Invoke-LdcGeminiAdmin 'offline.state' } catch {}
+    if(Test-Path -LiteralPath (Join-Path $script:GeminiPackageDir 'node_modules/@modelcontextprotocol/sdk/package.json')){
+        try { $offline = Invoke-LdcGeminiAdmin 'offline.state' } catch {}
+    }
     return [ordered]@{
         available = (Test-Path -LiteralPath $script:GeminiHostScript -PathType Leaf)
         instance = $script:GeminiInstanceId
@@ -307,6 +334,9 @@ function Start-LdcGeminiCore {
     }
 
     $proxySettings = Get-GeminiProxy
+    if($proxySettings.mode -eq 'auto'){
+        $proxySettings = Resolve-GeminiRoute
+    }
     Assert-GeminiProxySupport $proxySettings
     $cfg = Invoke-LdcGeminiAdmin 'config.get'
     $elevated = ($cfg.target.accessMode -eq 'full') -or ($cfg.target.toolMode -eq 'terminal')

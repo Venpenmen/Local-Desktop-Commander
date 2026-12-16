@@ -1,4 +1,6 @@
-# Local Desktop Commander v1.2.0 — Dual-Client Windows GUI Stable
+# Local Desktop Commander v1.2.1 — Development build
+
+> For isolated testing only. Verify the commit and ZIP digest against the acceptance record. Latest links below refer to the public stable release, which differs from this build.
 
 **English** · [简体中文](README.zh-CN.md)
 
@@ -22,7 +24,7 @@ Download the [latest stable Windows x64 release](https://github.com/Venpenmen/Lo
 | Gemini | Public HTTPS endpoint, tunnel credentials and OAuth | [Gemini setup](docs/setup-gemini.md) |
 | Fixed Gemini hostname | A domain manageable in Cloudflare | [Domains, DNS and subdomains](docs/setup-domain.md) |
 
-In v1.2.0 initial Setup still requires an existing OpenAI Tunnel ID, even for Gemini-focused installations. Read the quick-start limitation. After setup, channels can operate independently.
+Choose 1 for ChatGPT, 2 for Gemini, or 3 for both. Gemini alone requires no OpenAI Tunnel ID. Run Setup again to add another channel.
 
 1. Follow the [quick-start guide](docs/quick-start.md) to prepare a workspace, verify the ZIP and extract it outside Git worktrees.
 2. Run `Setup-LDC-GUI.cmd`. Choose an authorized folder, enter the Tunnel ID and select a tool mode.
@@ -34,7 +36,7 @@ Start with Files + Restricted. **Terminal commands run as the current Windows us
 ## Migration and upgrades
 
 - **v1.0.0/v1.0.1:** Stop the old instance and run the new package's `Migrate-LDC-GUI.cmd`. The old installation and encrypted credential source are retained.
-- **v1.1.1 → v1.2.0:** Stop the target channels and GUI, verify and extract the new ZIP, then run `Upgrade-Existing-LDC-GUI.cmd` from the new package. Supply the old directory, original ZIP and trusted SHA-256. Run `Setup-LDC-GUI.cmd` once in the upgraded target to install locked Gemini dependencies, then start. Do not use the v1.1.1 updater for this transition.
+- **v1.1.1 → v1.2.1:** Stop the target channels and GUI, verify and extract the new ZIP, then run `Upgrade-Existing-LDC-GUI.cmd` from the new package. Supply the old directory, original ZIP and trusted SHA-256. Run `Setup-LDC-GUI.cmd` once in the upgraded target to install locked Gemini dependencies, then start. Do not use the v1.1.1 updater for this transition.
 - **Maintenance:** `LDC-Manager.cmd` is the fallback TUI; `Update-LDC-GUI.cmd` handles compatible offline updates. The application version is distinct from the built-in engine ID `p6`. GUI release checking is read-only.
 
 See [quick start](docs/quick-start.md) and the [technical installation guide](docs/b7-installation.md).
@@ -52,10 +54,10 @@ See [quick start](docs/quick-start.md) and the [technical installation guide](do
 
 ## Known limitations
 
-Client eligibility depends on account and workspace. Network changes can disrupt HTTPS or tunnel connectivity. Gemini's optional HTTP proxy requires Node.js with `http.setGlobalProxyFromEnv`; update its address and restart Gemini after a port change. Cloudflare Quick hostnames change and do not support SSE. In-app updates, automatic proxy discovery and TUN/Fake-IP adaptation are planned in the [roadmap](ROADMAP.md), not delivered in v1.2.0.
+Client eligibility depends on account and workspace. Network changes can disrupt HTTPS or tunnel connectivity. Gemini's optional HTTP proxy requires Node.js with `http.setGlobalProxyFromEnv`; update its address and restart Gemini after a port change. Cloudflare Quick hostnames change and do not support SSE. In-app updates, TUN/Fake-IP adaptation are planned in the [roadmap](ROADMAP.md), not delivered in v1.2.1.
 
 ## Development and license
 
-See [release notes](docs/RELEASE-NOTES-v1.2.0.md), [tool catalog](docs/tools.md), [management API](docs/management-api.md), [transport contracts](docs/transport-extensions.md), [security](SECURITY.md) and [third-party notices](THIRD_PARTY_NOTICES.md). Build and test helpers are in `scripts/`.
+See [release notes](docs/RELEASE-NOTES-v1.2.1.md), [tool catalog](docs/tools.md), [management API](docs/management-api.md), [transport contracts](docs/transport-extensions.md), [security](SECURITY.md) and [third-party notices](THIRD_PARTY_NOTICES.md). Build and test helpers are in `scripts/`.
 
 LDC original code is MIT-licensed, copyright 2026 Venpenmen. Upstream and third-party notices are retained.

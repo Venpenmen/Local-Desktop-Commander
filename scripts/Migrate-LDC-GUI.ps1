@@ -1,4 +1,4 @@
-#Requires -Version 5.1
+﻿#Requires -Version 5.1
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$Source,
@@ -85,7 +85,7 @@ if(Test-Path -LiteralPath $credOld -PathType Leaf){
 if(Test-Path -LiteralPath $networkOld -PathType Leaf){
     Assert-Ordinary $networkOld
     $value=Get-Content -LiteralPath $networkOld -Raw|ConvertFrom-Json
-    if($value.proxy -notmatch '^http://(?:127\.0\.0\.1|localhost):[0-9]{1,5}$'){throw 'INVALID_SOURCE_PROXY'}
+    if($value.proxy -notmatch '^http://(?:127\.0\.0\.1|localhost):([0-9]{1,5})$' -or [int]$Matches[1] -lt 1 -or [int]$Matches[1] -gt 65535){throw 'INVALID_SOURCE_PROXY'}
     $paths+= [pscustomobject]@{from=$networkOld;to=(Join-Path $targetStore 'network.json')}
 }
 foreach($pair in $paths){

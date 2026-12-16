@@ -1,5 +1,7 @@
 # ChatGPT 从零接入 LDC
 
+Setup 选 1 仅 ChatGPT、2 仅 Gemini、3 双端。仅 Gemini 无需 OpenAI Tunnel ID。重新运行 Setup 可增配另一端。
+
 [English](setup-chatgpt.md) · [快速入门](quick-start.zh-CN.md)
 
 ChatGPT 通过 OpenAI Secure MCP Tunnel 调用本机 LDC。连接器主动建立出站 HTTPS 连接，无需自己的公网域名、服务器或入站端口转发。LDC 发行包已包含 OpenAI 隧道客户端，由 LDC 管理，无需额外初始化上游客户端。

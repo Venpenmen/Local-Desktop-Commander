@@ -64,7 +64,7 @@ public sealed class GuiState : INotifyPropertyChanged
     public bool Probing { get => probing; set { probing = value; Notify(""); } }
     public string Message { get => message; set { message = value; Notify(); } }
     public bool CanOperate => Fresh && !Busy && Get("instance","key") is not null;
-    public bool CanStart => Get("actual","state") == "stopped";
+    public bool CanStart => Get("actual","state") == "stopped" && (Get("instance","transport") != "openai" || Get("installation","chatgpt","initialized") != "False");
     public bool CanStop => Get("actual","state") == "running";
     public bool CanManageHosted => Fresh && !Busy && Get("instance","transport") == "openai";
     public string ProxyStatus => Get("instance","transport") != "openai"
@@ -312,7 +312,7 @@ public sealed class GuiState : INotifyPropertyChanged
         "尚未完成 MCP 协议诊断。";
 
     // M1: Gemini unified dual-channel state bindings (read from Snapshot.gemini)
-    public bool GeminiAvailable => Fresh && Get("gemini", "available") == "True";
+    public bool GeminiAvailable => Fresh && Get("gemini", "available") == "True" && (Get("gemini","state") == "running" || Get("gemini","dependenciesPresent") != "False");
     public string GeminiActualState => !Fresh ? "未知" : Get("gemini", "state") switch
     {
         "running" => "运行中",

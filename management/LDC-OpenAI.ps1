@@ -30,7 +30,7 @@ function Get-LdcOpenAiSettings {
     $proxy = $null
     if (Test-Path -LiteralPath $config -PathType Leaf) {
         $stored = Get-Content -LiteralPath $config -Raw -Encoding UTF8 | ConvertFrom-Json
-        $proxy = Convert-LocalProxy ([string]$stored.proxy)
+        $proxy = if($stored.proxy -eq 'DIRECT'){'DIRECT'}else{Convert-LocalProxy ([string]$stored.proxy)}
     }
     @{proxy=$proxy; tunnelId=(Get-LdcOpenAiTunnelId); credentialConfigured=(Test-Path -LiteralPath $cred -PathType Leaf)}
 }
@@ -93,7 +93,7 @@ function Set-LdcOpenAiProxy($Proxy) {
         return
     }
     if ($Proxy -isnot [string]) { throw 'INVALID_ARGUMENT' }
-    $normalized = Convert-LocalProxy $Proxy
+    $normalized = if($Proxy -eq 'DIRECT'){'DIRECT'}else{Convert-LocalProxy $Proxy}
     if (!$normalized) { throw 'INVALID_ARGUMENT' }
     Save-StoreText $config (@{proxy=$normalized} | ConvertTo-Json -Compress)
 }

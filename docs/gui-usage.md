@@ -1,3 +1,11 @@
+# v1.2.1 隔离验收版 GUI
+
+先核对验收包摘要，再在全新目录运行 Setup-LDC-GUI.cmd。选择 ChatGPT、Gemini 或双端。仅启用所需端，日常从 Start-LDC-GUI.cmd 进入。使用 Restricted 和 Files，启用 Terminal 前确认命令将以当前用户权限执行。后续增配请重新运行 Setup。旧版隔离安装只用新包的 Upgrade-Existing-LDC-GUI.cmd，恢复步骤见包根目录 docs/b7-installation.md。
+
+两端独立设置代理。手动代理失效时先检查端口。网络恢复后分开核对本地运行、工具发现、传输和实际客户端调用。结果不明的写入或命令须先检查磁盘和任务状态。调用观测仅展示已有安全摘要，历史记录未采集的对象无法还原。版本页中的引擎版本独立于应用版本。
+
+## 历史参考（下文保留原版验收范围，操作以本版说明为准）
+
 # Local Desktop Commander GUI — v1.2.0 双端稳定版
 
 **版本说明：** v1.2.0 集成 ChatGPT 与 Gemini。下文 B3—B7.8 是历史演进，M1/M2 及 Gemini 代理用法见文末。

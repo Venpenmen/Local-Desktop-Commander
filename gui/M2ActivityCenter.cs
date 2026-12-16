@@ -108,7 +108,10 @@ public sealed class ActivityRow
     public string? ExecutionKind { get; set; }
     public string Provider { get; init; } = "unknown";
     public string ProviderLabel => M2ActivityCenter.FormatProviderLabel(Provider);
-    public string ToolName { get; init; } = "—";
+    internal string IdentityScope = "";
+    internal long RequestSeq, ExecutionSeq;
+    internal Dictionary<string,string> SummaryFields = new();
+    public string ToolName { get; set; } = "—";
     public string OperationCategory => M2ActivityCenter.ClassifyTool(ToolName);
     public string Status { get; set; } = "running";
     public string? ExecutionStatus { get; set; }
@@ -182,14 +185,14 @@ public sealed class ActivityRow
     {
         get
         {
-            if (HasError) return ErrorSummary;
+            if (HasError) return TargetSummary == "—" ? ErrorSummary : $"{TargetSummary} · {ErrorSummary}";
             if (!string.IsNullOrWhiteSpace(TargetSummary) && TargetSummary != "—") return TargetSummary;
             if (!string.IsNullOrWhiteSpace(ArgSummary) && ArgSummary != "—") return ArgSummary;
             return OperationCategory;
         }
     }
     public string CardHeader => $"{ProviderLabel} · {OperationCategory}";
-    public string CardTarget => TargetSummary == "—" ? ToolName : TargetSummary;
+    public string CardTarget => TargetSummary == "—" ? (ArgSummary == "—" ? "未记录" : ArgSummary) : TargetSummary;
     public string CardMeta => $"{StartedLocal} · {DurationText} · {ToolName}";
     public string CardTechHint
     {
@@ -381,7 +384,7 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
     public int SeenEventCount => seenEventIds.Count;
     public int ExecutionMappingCount => executionToRequest.Count;
     public string ExportText => string.Join(Environment.NewLine, Rows.Select(r =>
-        $"{r.StartedLocal} [{r.ProviderLabel}] {r.ToolName} ({r.StatusBadge}) {r.DurationText} req={r.RequestId}" +
+        $"{r.StartedLocal} [{r.ProviderLabel}] {r.ToolName} ({r.StatusBadge}) {r.DurationText} req={r.RequestId} {r.CardTarget}" +
         (string.IsNullOrWhiteSpace(r.ErrorSummary) ? "" : $" err={r.ErrorSummary}")));
 
     private void SavePreferences()
@@ -670,7 +673,7 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
                 using var afs = new FileStream(af, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 using var doc = JsonDocument.Parse(afs);
                 var root = doc.RootElement;
-                var pid = root.TryGetProperty("engine_pid", out var p) && p.TryGetInt32(out var pidVal) ? pidVal : 0;
+                var pid = root.TryGetProperty("engine_pid", out var p) && p.ValueKind == JsonValueKind.Number && p.TryGetInt32(out var pidVal) ? pidVal : 0;
                 var birth = root.TryGetProperty("engine_birth_utc", out var b) ? b.GetString() : null;
                 var state = GetProcessState(pid, birth);
                 ReconcileActiveSnapshot(root, state);
@@ -790,13 +793,15 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
     {
         if (ev.ValueKind != JsonValueKind.Object) return;
         var eventId = Str(ev, "event_id");
-        if (!string.IsNullOrWhiteSpace(eventId) && !TrackSeenEvent(eventId)) return;
+
 
         var eventType = Str(ev, "event_type") ?? "";
         var ts = ParseTime(Str(ev, "timestamp"));
         var provider = Str(ev, "provider") ?? "unknown";
-        var enginePid = ev.TryGetProperty("engine_pid", out var ep) && ep.TryGetInt32(out var epv) ? epv : 0;
+        var enginePid = ev.TryGetProperty("engine_pid", out var ep) && ep.ValueKind == JsonValueKind.Number && ep.TryGetInt32(out var epv) ? epv : 0;
 
+        var scope = JsonSerializer.Serialize(new object?[] { Str(ev,"instance_id"), provider, Str(ev,"engine_key"), enginePid }) + "/";
+        if (!string.IsNullOrWhiteSpace(eventId) && !TrackSeenEvent(scope + eventId)) return;
         if (eventType.StartsWith("engine.", StringComparison.Ordinal))
         {
             if (eventType is "engine.started" or "engine.stopping")
@@ -816,17 +821,20 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
             return;
         }
 
+        eventsChanged = true;
         var reqId = Str(ev, "request_id");
         var execId = Str(ev, "execution_id");
-        if (string.IsNullOrWhiteSpace(reqId) && !string.IsNullOrWhiteSpace(execId) &&
-            executionToRequest.TryGetValue(execId, out var mapped))
+        if (string.IsNullOrWhiteSpace(reqId) && string.IsNullOrWhiteSpace(execId)) return;
+        var execKey = scope + "exec/" + execId;
+        var key = !string.IsNullOrWhiteSpace(reqId) ? scope + "req/" + reqId :
+            executionToRequest.GetValueOrDefault(execKey, execKey);
+        ActivityRow? orphan = null;
+        if (key != execKey && !string.IsNullOrWhiteSpace(execId) && byRequest.Remove(execKey, out orphan))
         {
-            reqId = mapped;
+            insertionOrder.Remove(execKey);
+            executionToRequest.Remove(execKey);
         }
-        var key = !string.IsNullOrWhiteSpace(reqId) ? reqId : execId;
-        if (string.IsNullOrWhiteSpace(key)) return;
-
-        var seq = ev.TryGetProperty("seq", out var s) && s.TryGetInt64(out var seqVal) ? seqVal : 0;
+        var seq = ev.TryGetProperty("seq", out var s) && s.ValueKind == JsonValueKind.Number && s.TryGetInt64(out var seqVal) ? seqVal : 0;
         var status = Str(ev, "status") ?? "running";
         var tool = Str(ev, "tool_name") ?? "—";
         var rpcId = ExtractScalar(ev, "rpc_id");
@@ -841,8 +849,8 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
         {
             row = new ActivityRow
             {
-                Key = key,
-                RequestId = reqId ?? key,
+                Key = key, IdentityScope = scope,
+                RequestId = reqId ?? execId ?? "—",
                 Provider = provider,
                 ToolName = tool,
                 Status = status,
@@ -868,12 +876,28 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
                 if (byRequest.Remove(oldest, out var removedRow))
                 {
                     foreach (var linked in removedRow.LinkedExecutionIds)
-                        executionToRequest.Remove(linked);
+                        executionToRequest.Remove(removedRow.IdentityScope + "exec/" + linked);
                 }
             }
         }
 
-        row.UpdatedUtc = ts;
+        if (orphan != null)
+        {
+            if (orphan.ExecutionSeq >= row.ExecutionSeq)
+            {
+                row.ExecutionSeq = orphan.ExecutionSeq;
+                row.ExecutionStatus = orphan.ExecutionStatus;
+                row.ExitCode = orphan.ExitCode;
+                row.ExecutionKind = orphan.ExecutionKind;
+            }
+            row.Detached |= orphan.Detached;
+            if (!row.HasError) row.ErrorSummary = orphan.ErrorSummary;
+            foreach (var pair in orphan.SummaryFields) row.SummaryFields.TryAdd(pair.Key,pair.Value);
+            foreach (var step in orphan.Steps.Take(MaxStepsPerRow-row.Steps.Count)) row.Steps.Add(step);
+            if (orphan.UpdatedUtc > row.UpdatedUtc) row.UpdatedUtc = orphan.UpdatedUtc;
+        }
+        if (row.ToolName == "—") row.ToolName = tool;
+        if (ts > row.UpdatedUtc) row.UpdatedUtc = ts;
         if (seq > row.LastSeq) row.LastSeq = seq;
         if (string.IsNullOrWhiteSpace(row.EngineKey) && !string.IsNullOrWhiteSpace(engineKey)) row.EngineKey = engineKey;
         if (string.IsNullOrWhiteSpace(row.AccessMode) && !string.IsNullOrWhiteSpace(accessMode)) row.AccessMode = accessMode;
@@ -892,24 +916,36 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
             row.ExecutionId = execId;
             if (row.LinkedExecutionIds.Count < MaxLinkedExecutionsPerRow)
                 row.LinkedExecutionIds.Add(execId);
-            TrackExecutionMapping(execId, key);
+            if (key != execKey) TrackExecutionMapping(execKey, key);
         }
         var execKind = Str(ev, "execution_kind");
         if (!string.IsNullOrWhiteSpace(execKind)) row.ExecutionKind = execKind;
 
         if (ev.TryGetProperty("detached", out var det) && det.ValueKind == JsonValueKind.True)
             row.Detached = true;
-        if (ev.TryGetProperty("exit_code", out var ec) && ec.TryGetInt32(out var ecVal))
+        if (ev.TryGetProperty("exit_code", out var ec) && ec.ValueKind == JsonValueKind.Number && ec.TryGetInt32(out var ecVal))
             row.ExitCode = ecVal;
-        if (ev.TryGetProperty("duration_ms", out var dur) && dur.TryGetInt64(out var durVal))
+        if (ev.TryGetProperty("duration_ms", out var dur) && dur.ValueKind == JsonValueKind.Number && dur.TryGetInt64(out var durVal))
             row.DurationMs = durVal;
 
         if (ev.TryGetProperty("arg_summary", out var argSum) && argSum.ValueKind == JsonValueKind.Object)
         {
-            if (row.ArgSummary == "—")
-                row.ArgSummary = FormatArgSummary(argSum);
-            if (row.TargetSummary == "—")
-                row.TargetSummary = ExtractTargetSummary(argSum);
+            foreach (var prop in argSum.EnumerateObject())
+            {
+                if (prop.Name is not ("target" or "source" or "destination" or "executable" or "shell" or "pid" or "file_count" or "search_type" or "pattern_len" or "has_file_pattern" or "timeout_ms" or "mode" or "offset" or "length" or "expected_replacements" or "is_url")) continue;
+                if (prop.Value.ValueKind is JsonValueKind.Object or JsonValueKind.Array or JsonValueKind.Null) continue;
+                var value = RedactText(prop.Value.ToString());
+                if (!string.IsNullOrWhiteSpace(value)) row.SummaryFields.TryAdd(prop.Name,value);
+            }
+        }
+        if (row.SummaryFields.Count > 0)
+        {
+            var fields = row.SummaryFields;
+            row.ArgSummary = string.Join(", ", fields.Select(p => $"{p.Key}={p.Value}"));
+            row.TargetSummary = fields.ContainsKey("source") || fields.ContainsKey("destination")
+                ? fields.GetValueOrDefault("source","未记录") + " → " + fields.GetValueOrDefault("destination","未记录")
+                : fields.GetValueOrDefault("target") ?? fields.GetValueOrDefault("executable") ??
+                    (fields.TryGetValue("file_count",out var count) ? count + " 个文件" : "—");
         }
 
         var err = Str(ev, "error_summary");
@@ -918,11 +954,11 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
 
         if (eventType.StartsWith("execution.", StringComparison.Ordinal))
         {
-            row.ExecutionStatus = status;
+            if (seq >= row.ExecutionSeq) { row.ExecutionStatus = status; row.ExecutionSeq = seq; }
         }
         else
         {
-            row.Status = status;
+            if (seq >= row.RequestSeq) { row.Status = status; row.RequestSeq = seq; }
         }
 
         if (row.Steps.Count < MaxStepsPerRow)
@@ -938,7 +974,7 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
 
     private void ReconcileActiveSnapshot(JsonElement active, string engineState)
     {
-        var pid = active.TryGetProperty("engine_pid", out var p) && p.TryGetInt32(out var pidVal) ? pidVal : 0;
+        var pid = active.TryGetProperty("engine_pid", out var p) && p.ValueKind == JsonValueKind.Number && p.TryGetInt32(out var pidVal) ? pidVal : 0;
         var engineKey = Str(active, "engine_key") ?? Str(active, "engineKey");
         var mapKey = !string.IsNullOrWhiteSpace(engineKey) ? engineKey : (pid > 0 ? pid.ToString() : "");
         if (!string.IsNullOrWhiteSpace(mapKey))
@@ -965,6 +1001,7 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
                     : row.EnginePid == pid;
                 if (sameEngine)
                 {
+                    if (row.IsActive) eventsChanged = true;
                     if (row.Status is "running" or "waiting_input") row.Status = "interrupted";
                     if (row.ExecutionStatus is "running" or "waiting_input") row.ExecutionStatus = "interrupted";
                 }
@@ -972,6 +1009,7 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
         }
     }
 
+    private bool eventsChanged = true;
     private void RefreshView()
     {
         var selectedKey = SelectedRow?.Key;
@@ -1000,8 +1038,12 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
             .ThenByDescending(r => r.LastSeq)
             .ToList();
 
-        Rows.Clear();
-        foreach (var r in filtered) Rows.Add(r);
+        if (eventsChanged || !Rows.SequenceEqual(filtered))
+        {
+            Rows.Clear();
+            foreach (var r in filtered) Rows.Add(r);
+            eventsChanged = false;
+        }
 
         Engines.Clear();
         foreach (var eng in enginesByKey.Values.OrderByDescending(e => e.EngineState == "alive").ThenBy(e => e.EnginePid).ThenBy(e => e.EngineKey))
@@ -1069,40 +1111,14 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
     private static string FormatStepDetail(JsonElement ev)
     {
         var parts = new List<string>();
-        if (ev.TryGetProperty("duration_ms", out var d) && d.TryGetInt64(out var dm))
+        if (ev.TryGetProperty("duration_ms", out var d) && d.ValueKind == JsonValueKind.Number && d.TryGetInt64(out var dm))
             parts.Add(dm < 1000 ? $"{dm} ms" : $"{dm / 1000.0:0.00} s");
-        if (ev.TryGetProperty("exit_code", out var ec) && ec.TryGetInt32(out var code))
+        if (ev.TryGetProperty("exit_code", out var ec) && ec.ValueKind == JsonValueKind.Number && ec.TryGetInt32(out var code))
             parts.Add($"exit={code}");
         var err = Str(ev, "error_summary");
         if (!string.IsNullOrWhiteSpace(err))
             parts.Add(RedactText(err));
         return string.Join(" · ", parts);
-    }
-
-    private static string FormatArgSummary(JsonElement obj)
-    {
-        var parts = new List<string>();
-        foreach (var prop in obj.EnumerateObject())
-        {
-            var val = prop.Value.ValueKind == JsonValueKind.String ? prop.Value.GetString() : prop.Value.GetRawText();
-            if (!string.IsNullOrWhiteSpace(val))
-                parts.Add($"{prop.Name}={RedactText(val)}");
-        }
-        return parts.Count == 0 ? "—" : string.Join(", ", parts);
-    }
-
-    private static string ExtractTargetSummary(JsonElement obj)
-    {
-        foreach (var key in new[] { "target", "executable", "pattern", "destination", "key" })
-        {
-            if (obj.TryGetProperty(key, out var v))
-            {
-                var text = v.ValueKind == JsonValueKind.String ? v.GetString() : v.GetRawText();
-                if (!string.IsNullOrWhiteSpace(text))
-                    return RedactText(text);
-            }
-        }
-        return "—";
     }
 
     private static string? ExtractScalar(JsonElement obj, string name)

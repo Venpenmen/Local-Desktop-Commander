@@ -67,11 +67,21 @@ function Get-ProxyCandidates {
  if(Test-Path -LiteralPath $config){
   try {
    $j=Get-Content -LiteralPath $config -Raw|ConvertFrom-Json
+   if($j.proxy -eq 'DIRECT'){return @()}
    $configured=Convert-LocalProxy ([string]$j.proxy)
    if(!$configured){throw 'invalid'}
-   $values+=$configured
-  } catch {Write-Host '已保存的代理配置无效，将尝试其他已知路径。'}
+   return @($configured)
+  } catch {throw 'INVALID_MANUAL_PROXY'}
 
+ }
+ return Get-AutoRoutes 'openai'
+}
+function Get-AutoRoutes($provider){
+ $values=@()
+ $last=Join-Path $store ($provider+'.last-route')
+ if([IO.File]::Exists($last)){
+  $saved=Convert-LocalProxy ([IO.File]::ReadAllText($last))
+  if($saved){$values+=$saved}
  }
  $win=Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction SilentlyContinue
  if($win.ProxyEnable -eq 1){
@@ -85,7 +95,7 @@ function Get-ProxyCandidates {
   $p=Convert-LocalProxy ([Environment]::GetEnvironmentVariable($n,'Process'))
   if($p){$values+=$p}
  }
- $values+='http://127.0.0.1:7897'
+
  return @($values|Select-Object -Unique)
 }
 function Get-ProxyChoice {
@@ -111,6 +121,7 @@ function Get-ProxyChoice {
   }
   $first=$false
  }
+ if((Test-Path -LiteralPath $config) -and (Get-Content -LiteralPath $config -Raw|ConvertFrom-Json).proxy -ne 'DIRECT'){throw 'MANUAL_PROXY_UNAVAILABLE'}
  $result=Test-Endpoint '' 2 4
  Write-Host ("HTTPS 预检 DIRECT: {0}, curl={1}, HTTP={2}, {3}ms" -f $result.category,$result.exitCode,$result.status,$result.elapsedMs)
  if($result.ok){return 'DIRECT'}
@@ -134,6 +145,7 @@ function Load-Secret {
 }
 function Initialize-LaunchEnvironment {
  $proxy=Get-ProxyChoice
+ if($proxy -ne 'DIRECT'){Save-StoreText (Join-Path $store 'openai.last-route') $proxy}
  Write-Host "OpenAI HTTPS 预检通过，路径：$proxy。隧道鉴权仍待实际连接。"
  if(!$env:CONTROL_PLANE_API_KEY){
   if(!(Test-Path -LiteralPath $cred)){Save-Secret}

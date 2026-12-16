@@ -16,7 +16,7 @@ public partial class MainWindow
     private void ShowGeminiProxy(JsonElement settings)
     {
         geminiProxyRevision = GuiState.Value(settings, "revision");
-        GeminiProxyEnabled.IsChecked = settings.GetProperty("enabled").GetBoolean();
+        GeminiProxyEnabled.IsChecked = GuiState.Value(settings,"mode") == "auto" ? null : settings.GetProperty("enabled").GetBoolean();
         GeminiProxyAddress.Text = settings.GetProperty("address").GetString() ?? "";
         GeminiProxyEditor.IsEnabled = geminiProxyRevision is not null;
     }
@@ -26,7 +26,8 @@ public partial class MainWindow
         if (!vm.GeminiCanOperate || geminiProxyRevision is null) return;
         var clear = sender == GeminiClearProxy;
         var enabled = !clear && GeminiProxyEnabled.IsChecked == true;
-        var input = clear ? "" : GeminiProxyAddress.Text.Trim();
+        var mode = enabled ? "manual" : !clear && GeminiProxyEnabled.IsChecked == null ? "auto" : "direct";
+        var input = clear || mode == "auto" ? "" : GeminiProxyAddress.Text.Trim();
         if (!B4Proxy.TryNormalize(input, out var address) ||
             (address is null && (enabled || input.Length > 0)))
         {
@@ -39,7 +40,7 @@ public partial class MainWindow
         {
             var saved = await client.RequestAsync("gemini.proxy.set", new
             {
-                confirmed = true, revision = geminiProxyRevision, enabled, address
+                confirmed = true, revision = geminiProxyRevision, enabled, address, mode
             });
             ShowGeminiProxy(saved);
             vm.Message = "Gemini 代理已保存，下次启动 Gemini 时生效。";

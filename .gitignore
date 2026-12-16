@@ -20,3 +20,10 @@ access-mode.txt
 
 # Local operator material, never commit or package.
 /key.txt
+
+.ldc-deps-*/
+.ldc-previous-*/
+
+/tests/v121-visual/bin/
+/tests/v121-visual/obj/
+/V121-验证记录.md

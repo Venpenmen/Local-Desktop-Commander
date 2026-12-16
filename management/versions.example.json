@@ -1,4 +1,4 @@
-﻿{
+{
     "tunnelExecutable":  "transports/openai/bin/tunnel-client.exe",
     "defaults":  {
                      "version":  "p6",
@@ -11,7 +11,7 @@
     "versions":  [
                      {
                          "id":  "p6",
-                         "label":  "Local DC v1.2.0",
+                         "label":  "Local DC v1.2.1",
                          "status":  "Windows GUI 双端版",
                          "directory":  "engine",
                          "launcher":  "LocalDC.ps1",

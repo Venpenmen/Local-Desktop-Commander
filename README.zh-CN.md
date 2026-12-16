@@ -1,4 +1,6 @@
-# Local Desktop Commander v1.2.0 — Windows GUI 双端稳定版
+# Local Desktop Commander v1.2.1 — Windows GUI 双端开发版
+
+> 此开发版仅供隔离验收。请核对验收记录中的提交号与 ZIP 摘要。下文的 Latest 链接指向公开稳定版，不能用于取得本验收包。
 
 [English](README.md) · **简体中文**
 
@@ -22,7 +24,7 @@ Local Desktop Commander（LDC）让 ChatGPT 和 Gemini 通过 MCP（Model Contex
 | Gemini | HTTPS 公网入口、隧道凭据与 OAuth | [Gemini 接入](docs/setup-gemini.zh-CN.md) |
 | Gemini 固定域名 | 可由 Cloudflare 管理的域名 | [免费域名、DNS 与子域名](docs/setup-domain.zh-CN.md) |
 
-v1.2.0 的首次 Setup 仍要求填写已有 OpenAI Tunnel ID。即使计划只使用 Gemini，也应先阅读快速入门中的安装限制。安装后两端可独立启停。
+Setup 选 1 仅 ChatGPT、2 仅 Gemini、3 双端。仅 Gemini 无需 OpenAI Tunnel ID。重新运行 Setup 可增配另一端。
 
 1. 按 [快速入门](docs/quick-start.zh-CN.md) 准备工作区、校验 ZIP 并解压到普通目录（不要放在 Git 工作区内）。
 2. 双击 `Setup-LDC-GUI.cmd`，选择授权目录、输入 Tunnel ID 并选择工具模式。
@@ -34,7 +36,7 @@ v1.2.0 的首次 Setup 仍要求填写已有 OpenAI Tunnel ID。即使计划只�
 ## 迁移与升级
 
 - **v1.0.0/v1.0.1：** 停止旧实例，使用新包的 `Migrate-LDC-GUI.cmd` 迁移；旧安装及加密凭据源保留。
-- **v1.1.1 → v1.2.0：** 停止目标通道与 GUI，校验并解压新 ZIP，从新包运行 `Upgrade-Existing-LDC-GUI.cmd`，输入旧安装路径、原 ZIP 和可信 SHA-256。升级后在目标目录运行一次 `Setup-LDC-GUI.cmd` 安装 Gemini 锁定依赖，再启动。不要使用 v1.1.1 自带的更新器。
+- **v1.1.1 → v1.2.1：** 停止目标通道与 GUI，校验并解压新 ZIP，从新包运行 `Upgrade-Existing-LDC-GUI.cmd`，输入旧安装路径、原 ZIP 和可信 SHA-256。升级后在目标目录运行一次 `Setup-LDC-GUI.cmd` 安装 Gemini 锁定依赖，再启动。不要使用 v1.1.1 自带的更新器。
 - **维护：** `LDC-Manager.cmd` 是备用 TUI；`Update-LDC-GUI.cmd` 用于兼容的离线更新。软件发行版本与内置引擎注册 ID `p6` 不同，GUI 发行检查目前仅查询信息。
 
 完整步骤见 [快速入门](docs/quick-start.zh-CN.md) 和 [安装迁移技术指南](docs/b7-installation.md)。
@@ -52,10 +54,10 @@ v1.2.0 的首次 Setup 仍要求填写已有 OpenAI Tunnel ID。即使计划只�
 
 ## 已知限制
 
-平台接入权限因账户和工作空间而异。网络变化可能导致 HTTPS 或公网隧道故障。Gemini 独立 HTTP 代理要求 Node.js 支持 `http.setGlobalProxyFromEnv`；端口变化需手动更新并重启 Gemini。Cloudflare Quick 域名会变化且不支持 SSE。应用内自助升级、代理自动发现及 TUN/Fake-IP 适配见 [路线图](ROADMAP.md)，尚未在 v1.2.0 实现。
+平台接入权限因账户和工作空间而异。网络变化可能导致 HTTPS 或公网隧道故障。Gemini 独立 HTTP 代理要求 Node.js 支持 `http.setGlobalProxyFromEnv`；端口变化需手动更新并重启 Gemini。Cloudflare Quick 域名会变化且不支持 SSE。应用内自助升级、 TUN/Fake-IP 适配见 [路线图](ROADMAP.md)，尚未在 v1.2.1 实现。
 
 ## 开发与许可证
 
-参见 [发行说明](docs/RELEASE-NOTES-v1.2.0.md)、[工具清单](docs/tools.md)、[管理 API](docs/management-api.md)、[传输契约](docs/transport-extensions.md)、[安全说明](SECURITY.md)及[第三方声明](THIRD_PARTY_NOTICES.md)。构建与测试脚本位于 `scripts/`。
+参见 [发行说明](docs/RELEASE-NOTES-v1.2.1.md)、[工具清单](docs/tools.md)、[管理 API](docs/management-api.md)、[传输契约](docs/transport-extensions.md)、[安全说明](SECURITY.md)及[第三方声明](THIRD_PARTY_NOTICES.md)。构建与测试脚本位于 `scripts/`。
 
 LDC 原创代码采用 MIT 许可证，版权归 Venpenmen 所有。保留上游及第三方许可声明。

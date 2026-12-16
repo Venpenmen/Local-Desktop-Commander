@@ -453,6 +453,7 @@
                                                Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,9"/>
                                     <TextBlock Text="{Binding TargetDetails}" FontSize="12"
                                                Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,9"/>
+                                    <TextBlock x:Name="ConnectionEvidence" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
                                     <TextBlock Text="{Binding TaskDetails}" Style="{StaticResource Hint}"/>
                                     <TextBlock Text="{Binding ObservedTime, StringFormat=状态采样：{0}}" Style="{StaticResource Hint}"/>
                                 </StackPanel>
@@ -996,6 +997,7 @@
                                     <StackPanel IsEnabled="{Binding CanManageHosted}">
                                         <ComboBox x:Name="ProxyMode" SelectedValuePath="Tag" Width="305"
                                                   HorizontalAlignment="Left" SelectionChanged="ProxyMode_Changed">
+                                            <ComboBoxItem Tag="direct" Content="仅直连"/>
                                             <ComboBoxItem Tag="auto" Content="自动选择（推荐）"/>
                                             <ComboBoxItem Tag="manual" Content="手动 HTTP 本地代理"/>
                                         </ComboBox>
@@ -1111,7 +1113,7 @@
                                         </StackPanel>
                                     </UniformGrid>
                                     <StackPanel x:Name="GeminiProxyEditor" IsEnabled="False" Margin="0,0,0,12">
-                                        <CheckBox x:Name="GeminiProxyEnabled" Content="启用 Gemini 独立 HTTP 代理" Margin="0,0,0,6"/>
+                                        <CheckBox x:Name="GeminiProxyEnabled" IsThreeState="True" Content="Gemini 代理（空框直连 · 勾选手动 · 横线自动）" Margin="0,0,0,6"/>
                                         <DockPanel>
                                             <WrapPanel DockPanel.Dock="Right" IsEnabled="{Binding GeminiCanOperate}">
                                                 <Button Content="保存代理" Click="GeminiSaveProxy_Click" Margin="8,0,6,0"/>

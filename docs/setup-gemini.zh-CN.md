@@ -1,8 +1,10 @@
 # Gemini 网页接入 LDC
 
+Setup 选 1 仅 ChatGPT、2 仅 Gemini、3 双端。仅 Gemini 无需 OpenAI Tunnel ID。重新运行 Setup 可增配另一端。
+
 [English](setup-gemini.md) · [快速入门](quick-start.zh-CN.md)
 
-Gemini 通过公网 HTTPS 调用 LDC，OAuth / PKCE 管理授权。推荐使用具有固定地址的 Cloudflare Named Tunnel。本指南适用于 v1.2.0 正式 GUI 安装；先完成 [Setup](quick-start.zh-CN.md)。Gemini 配置独立于 ChatGPT。
+Gemini 通过公网 HTTPS 调用 LDC，OAuth / PKCE 管理授权。推荐使用具有固定地址的 Cloudflare Named Tunnel。本指南适用于 v1.2.1 开发版 GUI 安装；先完成 [Setup](quick-start.zh-CN.md)。Gemini 配置独立于 ChatGPT。
 
 ## 1. 检查账户与选择方案
 
@@ -58,7 +60,7 @@ management\runtime\gemini\bin\cloudflared.exe
 
 1. 打开 [Gemini](https://gemini.google.com/)，按 [官方自定义应用帮助](https://support.google.com/gemini/answer/17209137) 进入 Connected Apps / Custom apps，填写 `https://你的实际域名/mcp`。在高级选项查看手动 OAuth 配置及 Gemini 提供的精确 Google 回调 URL。
 2. 在 LDC「连接管理 → OAuth / PKCE 授权管理」粘贴回调并点击「注册回调」。LDC 在本机生成客户端 ID 和密钥；使用实际支持的 Google HTTPS 回调，不要自行编造。
-3. **v1.2.0 GUI 没有显示 Client Secret 的按钮。** 在自己的 Windows 电脑打开普通 PowerShell，进入 LDC 安装根目录，运行下面的只读命令，显示默认 hosted 实例的两项 OAuth 客户端凭据。命令使用项目 DPAPI 读取模块，不修改授权、不启动第二个 Host。请勿通过 AI 终端工具运行、截图、录屏、重定向或发送输出。如果文件不存在，检查是否已注册回调以及当前目录是否正确。
+3. **v1.2.1 GUI 没有显示 Client Secret 的按钮。** 在自己的 Windows 电脑打开普通 PowerShell，进入 LDC 安装根目录，运行下面的只读命令，显示默认 hosted 实例的两项 OAuth 客户端凭据。命令使用项目 DPAPI 读取模块，不修改授权、不启动第二个 Host。请勿通过 AI 终端工具运行、截图、录屏、重定向或发送输出。如果文件不存在，检查是否已注册回调以及当前目录是否正确。
 
 ```powershell
 node --input-type=module -e "import { createSecretStore } from './transports/gemini/secret-store.mjs'; import { existsSync } from 'node:fs'; const p='./management/runtime/gemini/gemini-hosted'; if(!existsSync(p+'/credentials/oauth-state.dpapi')) throw Error('OAuth state not found'); const m=createSecretStore(p).read().manual; if(!m) throw Error('Register callback first'); console.log('Client ID: '+m.client_id); console.log('Client Secret: '+m.client_secret);"

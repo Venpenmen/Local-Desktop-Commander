@@ -29,8 +29,8 @@ public partial class MainWindow
     {
         networkRevision = vm.Get("configuration", "revision");
         var proxy = vm.Get("configuration", "proxy");
-        ProxyMode.SelectedValue = proxy is null ? "auto" : "manual";
-        ProxyAddress.Text = proxy ?? "";
+        ProxyMode.SelectedValue = proxy switch { null => "auto", "DIRECT" => "direct", _ => "manual" };
+        ProxyAddress.Text = proxy == "DIRECT" ? "" : proxy ?? "";
         ProxyAddress.IsEnabled = vm.CanManageHosted &&
             (ProxyMode.SelectedValue as string) == "manual";
         if (OpenAiTunnelId is not null)
@@ -131,6 +131,7 @@ public partial class MainWindow
             vm.Message = "INVALID_ARGUMENT：只接受 127.0.0.1 或 localhost 的 HTTP 代理端口 1～65535。";
             return;
         }
+        if (ProxyMode.SelectedValue as string == "direct") candidate = "DIRECT";
         if (candidate == vm.Get("configuration", "proxy"))
         {
             vm.Message = "当前代理目标未变化。"; return;
