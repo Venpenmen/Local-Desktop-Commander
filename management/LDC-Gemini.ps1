@@ -33,8 +33,15 @@ function Get-GeminiProxy {
 function Resolve-GeminiRoute {
     . $script:LdcOpenAiHelper
     Assert-StorePath
-    foreach($route in @(Get-AutoRoutes 'gemini') | Select-Object -First 4){
-        $status=& curl.exe --disable --silent --output NUL --write-out '%{http_code}' --connect-timeout 2 --max-time 4 --noproxy 'localhost,127.0.0.1' --proxy $route 'https://gemini.google.com/'
+    $timer=[Diagnostics.Stopwatch]::StartNew()
+    $routesToCheck=@(Get-AutoRoutes 'gemini' | Select-Object -First 4)
+    $remainingRoutes=$routesToCheck.Count
+    foreach($route in $routesToCheck){
+        $budget=[int][Math]::Floor(16-$timer.Elapsed.TotalSeconds)
+        if($budget -lt 1){break}
+        $timeout=[Math]::Min(7,[int][Math]::Ceiling($budget/$remainingRoutes))
+        $remainingRoutes--
+        $status=& curl.exe --disable --silent --output NUL --write-out '%{http_code}' --connect-timeout ([Math]::Min(5,$timeout)) --max-time $timeout --noproxy 'localhost,127.0.0.1' --proxy $route 'https://gemini.google.com/'
         if($LASTEXITCODE -eq 0 -and $status -match '^[23]\d\d$'){
             Save-StoreText (Join-Path $store 'gemini.last-route') $route
             return @{enabled=$true;address=$route}

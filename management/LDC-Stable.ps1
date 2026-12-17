@@ -102,8 +102,11 @@ function Get-ProxyChoice {
  $timer=[Diagnostics.Stopwatch]::StartNew()
  Write-Host '正在预检 OpenAI HTTPS，网络探测最长约 32 秒。'
  $first=$true
- foreach($p in (Get-ProxyCandidates)){
-  if($first){$total=12;$connect=10}else{$total=4;$connect=2}
+ $candidates=@(Get-ProxyCandidates)
+ $left=$candidates.Count
+ foreach($p in $candidates){
+  $left--
+  if($first){$total=12;$connect=10}else{$total=8;$connect=6}
   $remaining=[int][Math]::Floor(28-$timer.Elapsed.TotalSeconds)
   if($remaining -lt 1){break}
   $total=[Math]::Min($total,$remaining)
@@ -112,7 +115,9 @@ function Get-ProxyChoice {
   if($result.ok){return $p}
   if($first -and ($result.category -in 'timeout','tls','transport') -and $result.exitCode -notin 51,58,59,60,77,80,82,83,90,91){
    $remaining=[int][Math]::Floor(28-$timer.Elapsed.TotalSeconds)
-   if($remaining -gt 0){
+   # Do not spend the next route's handshake budget retrying a stale proxy.
+   $remaining-=([Math]::Min(2,$left)*7)
+   if($remaining -ge 3){
     $total=[Math]::Min(12,$remaining)
     $result=Test-Endpoint $p ([Math]::Min(10,$total)) $total -Http11:($result.exitCode -eq 35)
     Write-Host ("HTTPS 预检 {0}（重试）: {1}, curl={2}, HTTP={3}, {4}ms" -f $p,$result.category,$result.exitCode,$result.status,$result.elapsedMs)
