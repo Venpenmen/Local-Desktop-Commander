@@ -1,6 +1,6 @@
 ﻿#Requires -Version 5.1
 param(
- [ValidateSet('Start','Status','Stop','Configure','Forget','Diagnose','Network','SelfTest','Prepare')][string]$Action='Start',
+ [ValidateSet('Start','Status','Stop','Configure','Forget','Diagnose','Network','SelfTest','Prepare','Routes')][string]$Action='Start',
  [ValidateSet('terminal','files')][string]$Mode='terminal',
  [ValidateSet('p6')][string]$Version='p6'
 )
@@ -76,28 +76,7 @@ function Get-ProxyCandidates {
  }
  return Get-AutoRoutes 'openai'
 }
-function Get-AutoRoutes($provider){
- $values=@()
- $last=Join-Path $store ($provider+'.last-route')
- if([IO.File]::Exists($last)){
-  $saved=Convert-LocalProxy ([IO.File]::ReadAllText($last))
-  if($saved){$values+=$saved}
- }
- $win=Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction SilentlyContinue
- if($win.ProxyEnable -eq 1){
-  foreach($v in ([string]$win.ProxyServer -split ';')){
-   if($v -match '^(?:https|http)=(.+)$'){$v=$Matches[1]}
-   $p=Convert-LocalProxy $v
-   if($p){$values+=$p}
-  }
- }
- foreach($n in 'HTTPS_PROXY','HTTP_PROXY'){
-  $p=Convert-LocalProxy ([Environment]::GetEnvironmentVariable($n,'Process'))
-  if($p){$values+=$p}
- }
-
- return @($values|Select-Object -Unique)
-}
+. (Join-Path $PSScriptRoot 'LDC-Routes.ps1')
 function Get-ProxyChoice {
  $timer=[Diagnostics.Stopwatch]::StartNew()
  Write-Host '正在预检 OpenAI HTTPS，网络探测最长约 32 秒。'
@@ -108,26 +87,31 @@ function Get-ProxyChoice {
   $left--
   if($first){$total=12;$connect=10}else{$total=8;$connect=6}
   $remaining=[int][Math]::Floor(28-$timer.Elapsed.TotalSeconds)
+  $total=[Math]::Min($total,[int][Math]::Ceiling($remaining/($left+1)))
   if($remaining -lt 1){break}
   $total=[Math]::Min($total,$remaining)
   $result=Test-Endpoint $p ([Math]::Min($connect,$total)) $total
   Write-Host ("HTTPS 预检 {0}: {1}, curl={2}, HTTP={3}, {4}ms" -f $p,$result.category,$result.exitCode,$result.status,$result.elapsedMs)
+  if($result.status -in 403,429,451){throw 'ACCESS_RESTRICTED'}
   if($result.ok){return $p}
   if($first -and ($result.category -in 'timeout','tls','transport') -and $result.exitCode -notin 51,58,59,60,77,80,82,83,90,91){
    $remaining=[int][Math]::Floor(28-$timer.Elapsed.TotalSeconds)
    # Do not spend the next route's handshake budget retrying a stale proxy.
-   $remaining-=([Math]::Min(2,$left)*7)
+   $remaining-=($left*7)
    if($remaining -ge 3){
     $total=[Math]::Min(12,$remaining)
     $result=Test-Endpoint $p ([Math]::Min(10,$total)) $total -Http11:($result.exitCode -eq 35)
     Write-Host ("HTTPS 预检 {0}（重试）: {1}, curl={2}, HTTP={3}, {4}ms" -f $p,$result.category,$result.exitCode,$result.status,$result.elapsedMs)
+    if($result.status -in 403,429,451){throw 'ACCESS_RESTRICTED'}
     if($result.ok){return $p}
    }
   }
   $first=$false
  }
  if((Test-Path -LiteralPath $config) -and (Get-Content -LiteralPath $config -Raw|ConvertFrom-Json).proxy -ne 'DIRECT'){throw 'MANUAL_PROXY_UNAVAILABLE'}
+ if(!(Test-Path -LiteralPath $config) -and !(Get-RoutePolicy openai).allowDirect){throw 'NO_ALLOWED_ROUTE'}
  $result=Test-Endpoint '' 2 4
+ if($result.status -in 403,429,451){throw 'ACCESS_RESTRICTED'}
  Write-Host ("HTTPS 预检 DIRECT: {0}, curl={1}, HTTP={2}, {3}ms" -f $result.category,$result.exitCode,$result.status,$result.elapsedMs)
  if($result.ok){return 'DIRECT'}
  throw 'OpenAI HTTPS 预检失败，请检查上方各路线结果。'
@@ -150,7 +134,8 @@ function Load-Secret {
 }
 function Initialize-LaunchEnvironment {
  $proxy=Get-ProxyChoice
- if($proxy -ne 'DIRECT'){Save-StoreText (Join-Path $store 'openai.last-route') $proxy}
+ $auto=!(Test-Path -LiteralPath $config)
+ if($auto){Save-StoreText (Join-Path $store 'openai.last-route') $proxy}
  Write-Host "OpenAI HTTPS 预检通过，路径：$proxy。隧道鉴权仍待实际连接。"
  if(!$env:CONTROL_PLANE_API_KEY){
   if(!(Test-Path -LiteralPath $cred)){Save-Secret}
@@ -158,11 +143,21 @@ function Initialize-LaunchEnvironment {
   if(!$env:CONTROL_PLANE_API_KEY){throw '已保存密钥为空，请通过菜单 12 更换。'}
   Write-Host '已自动载入当前用户的加密密钥。'
  }
+ if($auto){
+  $env:LDC_ROUTE_BOOT=@{store=$store;route=$proxy;https=(Convert-LocalProxy $env:HTTPS_PROXY);http=(Convert-LocalProxy $env:HTTP_PROXY);all=(Convert-LocalProxy $env:ALL_PROXY)}|ConvertTo-Json -Compress
+ }else{Remove-Item Env:LDC_ROUTE_BOOT -ErrorAction Ignore}
  Set-ProxyEnvironment $proxy
 }
 if($MyInvocation.InvocationName -eq '.'){return}
 Assert-StorePath
 if($instance.transport -eq 'local-dev'){throw '本地测试实例不使用托管隧道或 OpenAI 凭据。'}
+if($Action -eq 'Routes'){
+ [Console]::OutputEncoding=New-Object Text.UTF8Encoding($false)
+ if(Test-Path -LiteralPath $config){throw 'MODE_CHANGED'}
+ $policy=Get-RoutePolicy openai
+ @{routes=@(Get-AutoRoutes openai);direct=$policy.allowDirect;sources=$script:routeSources}|ConvertTo-Json -Compress
+ return
+}
 if($Action -eq 'Network'){
  $v=Read-Host '本地 HTTP 代理（127.0.0.1:端口），AUTO 恢复自动选择，回车保留'
  if(!$v){return}

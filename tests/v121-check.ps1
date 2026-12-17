@@ -11,6 +11,10 @@ foreach($file in Get-ChildItem management,scripts,tests -Filter '*.ps1' -File){
 }
 & powershell.exe -ExecutionPolicy Bypass -NoProfile -File tests/v121-network.ps1
 if($LASTEXITCODE){throw 'NETWORK_FAILED'}
+& node.exe --test tests/relay.test.mjs
+if($LASTEXITCODE){throw 'RELAY_FAILED'}
+& powershell.exe -ExecutionPolicy RemoteSigned -NoProfile -File tests/v121-routes-api.ps1
+if($LASTEXITCODE){throw 'ROUTE_API_FAILED'}
 & dotnet run --project tests/gui-contract -- --v121
 if($LASTEXITCODE){throw 'GUI_FAILED'}
 if($Fixture){

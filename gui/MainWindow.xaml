@@ -1012,6 +1012,19 @@
                                                     Style="{StaticResource PrimaryButton}"/>
                                         </WrapPanel>
                                     </StackPanel>
+                                    <TextBlock Text="自动模式备用线路 · 按端独立" Style="{StaticResource SectionTitle}" Margin="0,16,0,6"/>
+                                    <WrapPanel>
+                                        <Button Content="读取 ChatGPT" Tag="openai" Click="LoadRoutes_Click"/>
+                                        <Button Content="读取 Gemini" Tag="gemini" Click="LoadRoutes_Click"/>
+                                    </WrapPanel>
+                                    <TextBlock x:Name="RouteProvider" Text="先选择提供端。每行填写 localhost:端口 和可选备注，最多六行。" TextWrapping="Wrap"/>
+                                    <TextBox x:Name="RouteList" AcceptsReturn="True" Height="88" VerticalScrollBarVisibility="Auto" MaxLength="700"/>
+                                    <CheckBox x:Name="RouteDirect" Content="自动模式允许直连回退（仍可能经过 TUN）"/>
+                                    <WrapPanel>
+                                        <Button Content="保存备用策略" Click="SaveRoutes_Click"/>
+                                        <Button Content="重新检测 ChatGPT 中继" Click="RecheckRoutes_Click"/>
+                                    </WrapPanel>
+                                    <TextBlock Text="备注不验证地区。手动代理只固定入口。旧临时中继请先确认身份并停用对应端，再选择自动并保存。Gemini 策略在下次启动生效。" TextWrapping="Wrap" Style="{StaticResource Hint}"/>
                                 </StackPanel>
                             </Border>
                             <Border Style="{StaticResource Card}">

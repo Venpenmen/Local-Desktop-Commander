@@ -34,7 +34,7 @@ function Resolve-GeminiRoute {
     . $script:LdcOpenAiHelper
     Assert-StorePath
     $timer=[Diagnostics.Stopwatch]::StartNew()
-    $routesToCheck=@(Get-AutoRoutes 'gemini' | Select-Object -First 4)
+    $routesToCheck=@(Get-AutoRoutes 'gemini')
     $remainingRoutes=$routesToCheck.Count
     foreach($route in $routesToCheck){
         $budget=[int][Math]::Floor(16-$timer.Elapsed.TotalSeconds)
@@ -42,12 +42,17 @@ function Resolve-GeminiRoute {
         $timeout=[Math]::Min(7,[int][Math]::Ceiling($budget/$remainingRoutes))
         $remainingRoutes--
         $status=& curl.exe --disable --silent --output NUL --write-out '%{http_code}' --connect-timeout ([Math]::Min(5,$timeout)) --max-time $timeout --noproxy 'localhost,127.0.0.1' --proxy $route 'https://gemini.google.com/'
+        if($status -in 403,429,451){throw 'ACCESS_RESTRICTED'}
         if($LASTEXITCODE -eq 0 -and $status -match '^[23]\d\d$'){
             Save-StoreText (Join-Path $store 'gemini.last-route') $route
-            return @{enabled=$true;address=$route}
+            return @{enabled=$true;address=$route;source=$script:routeSources[$route];verifiedUtc=[datetime]::UtcNow.ToString('o')}
         }
     }
-    return @{enabled=$false;address=$null}
+    if(!(Get-RoutePolicy gemini).allowDirect){throw 'NO_ALLOWED_ROUTE'}
+    $status=& curl.exe --disable --silent --output NUL --write-out '%{http_code}' --connect-timeout 3 --max-time 5 --noproxy '*' 'https://gemini.google.com/'
+    if($status -in 403,429,451){throw 'ACCESS_RESTRICTED'}
+    if($LASTEXITCODE -ne 0 -or $status -notmatch '^[23]\d\d$'){throw 'NO_ALLOWED_ROUTE'}
+    return @{enabled=$false;address=$null;source='direct';verifiedUtc=[datetime]::UtcNow.ToString('o')}
 }
 function Assert-GeminiProxySupport($Settings) {
     if (!$Settings.enabled) { return }
@@ -243,6 +248,16 @@ function Get-LdcGeminiSnapshot {
     $snap.initialized=(Test-Path -LiteralPath (Join-Path $script:Project 'management/gemini.initialized')) -or (Test-Path -LiteralPath (Join-Path $script:GeminiPackageDir 'node_modules/@modelcontextprotocol/sdk/package.json'))
     $snap.dependenciesPresent=Test-Path -LiteralPath (Join-Path $script:GeminiPackageDir 'node_modules/@modelcontextprotocol/sdk/package.json')
     $snap.configured=[bool]$snap.connection.targetIssuer
+    if($snap.state -eq 'running'){
+        $route=Read-LdcJson (Join-Path $script:GeminiRuntimeDir 'route.json')
+        if($route -and $route.pid -eq $snap.pid -and [string]$route.birth -eq [string]$snap.birth){$snap.route=$route
+            if($route.source -eq 'backup'){
+                . $script:LdcOpenAiHelper
+                $label=(Get-RoutePolicy gemini).backups|Where-Object address -eq $route.route|Select-Object -ExpandProperty label -First 1
+                $route|Add-Member -NotePropertyName label -NotePropertyValue $label
+            }
+        }
+    }
     $snap.remoteInvocation='unverified'
     return $snap
 }
@@ -399,6 +414,11 @@ function Start-LdcGeminiCore {
             }
             $cur = Get-LdcGeminiObservation
             if ($cur.State -eq 'running' -and $cur.Pid -eq $proc.Id) {
+                Write-LdcJson (Join-Path $script:GeminiRuntimeDir 'route.json') @{
+                    pid=$cur.Pid;birth=([string]$cur.Birth);route=$(if($proxySettings.enabled){$proxySettings.address}else{'DIRECT'})
+                    source=$(if($proxySettings.source){$proxySettings.source}else{$proxySettings.mode})
+                    lastSuccess=$proxySettings.verifiedUtc
+                }
                 Write-LdcEvent 'gemini-started' 'gemini' ([string]$cfg.target.toolMode) $proc.Id 0
                 return (Get-LdcGeminiSnapshot)
             }

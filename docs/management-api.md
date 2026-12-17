@@ -64,3 +64,10 @@ The read-only `trace.query` operation extends management API v1 (discoverable vi
 ## v1.2.1 development additions
 Capabilities advertise providerInitialization, proxyModes and maintenanceJournal. state.installation.chatgpt and state.gemini report initialized, dependenciesPresent and configured. Presence is a quick SDK indicator only. Setup performs full lock and load checks. Gemini configured indicates an issuer, not a live grant. Remote invocation stays unverified until separately observed.
 network.set accepts null (auto), DIRECT or a loopback HTTP proxy. gemini.proxy.set adds optional mode (direct, auto, manual). Keep enabled true only for manual. Existing revision and confirmation checks still apply. INSTALL_BUSY and RECOVERY_REQUIRED block competing start requests.
+
+## Adaptive routing (v1 capability adaptiveRoutes)
+
+- routes.get takes provider openai or gemini. routes.set takes that provider, confirmed=true, current revision, boolean allowDirect and backups (0–6 objects with address and optional label up to 64 characters). Legacy mode settings remain separate. The default permits direct fallback in auto mode only.
+- routes.check queues a hosted relay probe. Only an explicit manual=true recheck releases a restriction hold. state.network reports the launch path or relay selection for new connections, not proof of a remote call. gemini.state.route is Host launch evidence. See separate OAuth, tunnel and invocation records.
+- routes.recover is guarded by confirmed=true, pid, birth (decimal string), configuration revision, repeated control failures and two matching idle snapshots. Missing evidence blocks restart. GUI supervision requests at most one guarded restart per Tunnel lifetime. Without GUI the relay handles switching and its launcher retries relay process loss without restarting the Tunnel.
+- Network settings are per installation and provider. No automatic global proxy selection or subscription control. Clients must not replay interrupted tools.

@@ -61,3 +61,11 @@ Setup 选 1 仅 ChatGPT、2 仅 Gemini、3 双端。仅 Gemini 无需 OpenAI Tun
 参见 [发行说明](docs/RELEASE-NOTES-v1.2.1.md)、[工具清单](docs/tools.md)、[管理 API](docs/management-api.md)、[传输契约](docs/transport-extensions.md)、[安全说明](SECURITY.md)及[第三方声明](THIRD_PARTY_NOTICES.md)。构建与测试脚本位于 `scripts/`。
 
 LDC 原创代码采用 MIT 许可证，版权归 Venpenmen 所有。保留上游及第三方许可声明。
+
+## v1.2.1 隔离验收 · 网络自适应
+
+使用标准 Start-LDC-GUI.cmd，打开后启动已配置的通道。ChatGPT 自动模式随内置 p6 Tunnel 启动一个本机中继，无需 Python。优先复验仍属于本端候选的上次成功代理，然后检查 Windows 系统代理、启动环境和本端备用列表。允许回退时最后尝试直连。直连仍可能受 TUN 影响。手动只固定入口，不能固定上游节点。
+
+在网络设置选择“读取 ChatGPT”或“读取 Gemini”，每行填写一个已运行的可信本机 HTTP 地址，例如 localhost:8080，可在空格后添加地区备注。最多六条，备注不验证地理位置。两端分别保存。Gemini 在下次启动应用，Host 代理不代表 Cloudflare 或浏览器出口。更换网络后用“重新检测 ChatGPT 中继”复查。新连接采用已选路径，活动连接不会强制迁移。访问受限时请检查账号及服务资格。
+
+从临时中继迁移前核对旧启动器状态中的端口和所属进程。仅在确认原手动地址为该中继且完成备份后，停止对应实例的 ChatGPT，选择自动并保存，再由标准入口启动。请勿把旧中继自身加入备用列表。其他手动配置原样保留。独立测试勿复用正式 Tunnel 或授权目录。

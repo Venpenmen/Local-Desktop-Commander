@@ -110,14 +110,16 @@ public partial class MainWindow
         if (!vm.CanManageHosted) { vm.Message = "当前实例不支持公网代理诊断。"; return; }
         var checkedResult = false;
         var reachable = false;
+        var restricted = false;
         await Run(async () =>
         {
             var result = await client.RequestAsync("diagnose", timeout: TimeSpan.FromSeconds(50));
+            restricted = GuiState.Value(result,"reason")=="access-restricted";
             reachable = GuiState.Value(result, "reachable") == "True";
             checkedResult = true;
         });
         if (checkedResult)
-            vm.Message = reachable
+            vm.Message = restricted ? "服务返回访问或频率限制，请检查服务资格和账号状态。" : reachable
                 ? "OpenAI HTTPS 路径可达。公网鉴权及远程 MCP 客户端调用仍未验证。"
                 : "OpenAI HTTPS 预检失败；请检查本地代理或直连。";
     }

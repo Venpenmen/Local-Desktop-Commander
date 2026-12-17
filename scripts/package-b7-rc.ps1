@@ -40,7 +40,7 @@ $guiManifest=Join-Path $stage 'GUI/manifest.json'
 $manifest=[IO.File]::ReadAllText($guiManifest)|ConvertFrom-Json
 $manifest.requires='management/LDC-CLI.ps1 in the installation selected by --root'
 [IO.File]::WriteAllText($guiManifest,($manifest|ConvertTo-Json -Depth 8),(New-Object Text.UTF8Encoding($false)))
-foreach($rel in @('engine/LocalDC.ps1','engine/stdio.mjs','engine/upstream/package.json',
+foreach($rel in @('management/relay.mjs','engine/LocalDC.ps1','engine/stdio.mjs','engine/upstream/package.json',
     'engine/upstream/package-lock.json','engine/upstream/LICENSE','engine/ripgrep/bin/rg.exe',
     'engine/ripgrep-LICENSE','THIRD_PARTY_NOTICES.md',
     'transports/openai/bin/tunnel-client.exe','transports/openai/manifest.json',

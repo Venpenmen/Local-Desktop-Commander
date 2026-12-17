@@ -5,6 +5,7 @@ param(
     [switch]$Terminal
 )
 $ErrorActionPreference = 'Stop'
+$relay=$null
 $project = Split-Path -Parent $PSScriptRoot
 . (Join-Path $project 'management/LDC-Instance.ps1')
 $instance = Resolve-LdcInstance $project
@@ -144,8 +145,30 @@ try {
     $log = Join-Path $runtime 'tunnel.log'
     $tunnelArgs = @('run', '--profile-file', ('"{0}"' -f $profile), '--health.url-file', ('"{0}"' -f $health),
         '--pid.file', ('"{0}"' -f $pidFile), '--log.file', ('"{0}"' -f $log), '--mcp.stdio-send-initialized-notification')
+    if($env:LDC_ROUTE_BOOT){
+        . (Join-Path $project 'management/LDC-Routes.ps1')
+        $boot=$env:LDC_ROUTE_BOOT|ConvertFrom-Json
+        Remove-Item Env:LDC_ROUTE_BOOT
+        if($boot.store -ne (Join-Path $env:LOCALAPPDATA ('LocalDC-Instances\'+$instance.key))){throw 'INSTANCE_MISMATCH'}
+        $relay=Start-RouteRelay $node $project $boot
+        $env:HTTPS_PROXY=$env:HTTP_PROXY="http://127.0.0.1:$($relay.port)"
+        $relayRetries=0
+    }
     $child = Start-Process -FilePath $exe -ArgumentList $tunnelArgs -WorkingDirectory $project -WindowStyle Hidden -PassThru -RedirectStandardError (Join-Path $runtime 'tunnel-stderr.log') -RedirectStandardOutput (Join-Path $runtime 'tunnel-stdout.log')
     $null = $child.Handle
+    $tunnelBirth=[string](Get-CimInstance Win32_Process -Filter "ProcessId=$($child.Id)").CreationDate.ToUniversalTime().Ticks
+    if($relay){
+        $boot|Add-Member -NotePropertyName tunnel -NotePropertyValue $child.Id -Force
+        $boot|Add-Member -NotePropertyName birth -NotePropertyValue $tunnelBirth -Force
+        [IO.File]::WriteAllText((Join-Path $boot.store "relay.$($relay.process.Id).owner"),($boot|Select-Object tunnel,birth|ConvertTo-Json -Compress))
+    }
+    if(!$relay){
+        $manual=$env:HTTPS_PROXY
+        if(!$manual -or $manual -match '^http://127[.]0[.]0[.]1:[0-9]+$'){
+            $info=@{tunnel=$child.Id;birth=$tunnelBirth;route=$(if($manual){$manual}else{'DIRECT'});source=$(if($manual){'manual'}else{'direct'});reason='launch'}
+            [IO.File]::WriteAllText((Join-Path $runtime 'launch-route.json'),($info|ConvertTo-Json -Compress))
+        }
+    }
     if ($loadedKey) {
         Remove-Item Env:CONTROL_PLANE_API_KEY
         $loadedKey = $false
@@ -167,13 +190,26 @@ try {
             Write-Host '[WAITING] 进程正在运行。点运行状态检查，持续不就绪时查看 runtime\tunnel.log。'
         }
         Write-Host '[RUNNING] 保持窗口开启。按 Ctrl+C 或使用停止服务入口退出。'
-        while (!$child.WaitForExit(1000)) {}
+        while (!$child.WaitForExit(1000)) {
+            if($relay -and $relay.process.HasExited -and $relayRetries -lt 3){
+                $relayRetries++
+                try {
+                    $replacement=Start-RouteRelay $node $project $boot $relay.port
+                    $relay.process.Dispose()
+                    $relay=$replacement
+                } catch {Write-Warning 'RELAY_RECOVERY_FAILED'}
+            }
+        }
     }
     $code = $child.ExitCode
     Write-Host "[EXIT] 隧道进程退出，退出码 $code。诊断见 runtime\tunnel.log。"
     exit $code
 } finally {
     if ($loadedKey) { Remove-Item Env:CONTROL_PLANE_API_KEY -ErrorAction SilentlyContinue }
+    if($relay){
+        try {if(!$relay.process.HasExited){$relay.process.Kill()}} catch {Write-Warning 'RELAY_EXIT_PENDING'}
+        $relay.process.Dispose()
+    }
     $env:LOCAL_DC_TUNNEL_TERMINAL = $oldTerminal
     if ($child) {
         try {

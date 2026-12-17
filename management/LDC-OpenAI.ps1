@@ -105,7 +105,7 @@ function Get-LdcOpenAiDiagnosis {
         $route = Get-ProxyChoice
         @{reachable=$true; route=$route}
     } catch {
-        @{reachable=$false; route=$null}
+        @{reachable=$false; route=$null;reason=$(if($_.Exception.Message -eq 'ACCESS_RESTRICTED'){'access-restricted'}else{'unavailable'})}
     }
 }
 
@@ -121,7 +121,7 @@ function Get-LdcOpenAiDescriptor($Health) {
 
 function Invoke-LdcOpenAiLaunch($Version,[string]$RunMode) {
     $saved = @{}
-    foreach ($name in 'HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','NO_PROXY','CONTROL_PLANE_HTTP_PROXY','CONTROL_PLANE_API_KEY','LOCAL_DC_INSTANCE_KEY','LOCAL_DC_PROVIDER') {
+    foreach ($name in 'HTTP_PROXY','HTTPS_PROXY','ALL_PROXY','NO_PROXY','CONTROL_PLANE_HTTP_PROXY','CONTROL_PLANE_API_KEY','LOCAL_DC_INSTANCE_KEY','LOCAL_DC_PROVIDER','LDC_ROUTE_BOOT') {
         $saved[$name] = [Environment]::GetEnvironmentVariable($name,'Process')
     }
     try {

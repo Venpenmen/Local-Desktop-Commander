@@ -15,6 +15,7 @@ $script:Instance = Resolve-LdcInstance $script:Project
 . (Join-Path $PSScriptRoot 'LDC-LocalDev.ps1')
 $script:TaskPath = Join-Path $script:DataDir 'task.json'
 . (Join-Path $PSScriptRoot 'LDC-OpenAI.ps1')
+. (Join-Path $PSScriptRoot 'LDC-RouteControl.ps1')
 . (Join-Path $PSScriptRoot 'LDC-Gemini.ps1')
 . (Join-Path $PSScriptRoot 'LDC-Extensions.ps1')
 . (Join-Path $PSScriptRoot 'LDC-VersionPackages.ps1')
