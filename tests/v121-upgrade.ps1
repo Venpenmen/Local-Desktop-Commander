@@ -44,5 +44,8 @@ if($Inject){
 & $update @params
 if((Get-Content "$target/LDC-RELEASE-MANIFEST.json" -Raw|ConvertFrom-Json).version -ne '1.2.1'){throw 'WRONG_VERSION'}
 Check-Fixture
+foreach($rel in 'management/relay.mjs','management/LDC-Routes.ps1','management/LDC-RouteControl.ps1'){
+ if((Get-FileHash "$target/$rel").Hash -ne (Get-FileHash "$base/$rel").Hash){throw 'ROUTE_COMPONENT_MISMATCH'}
+}
 if(Test-Path -LiteralPath $historical){throw 'HISTORICAL_FILE_NOT_RETIRED'}
 Write-Output 'UPGRADE_PASS CONFIG_PASS RETIREMENT_PASS'
