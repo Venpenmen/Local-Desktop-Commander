@@ -367,7 +367,7 @@ function Start-LdcClaudeCore {
         throw 'ELEVATED_CONFIRMATION_REQUIRED'
     }
 
-    $timeoutSec = 25
+    $timeoutSec = 45
     if ($null -ne $Arguments.startupTimeoutSeconds) {
         $parsed = [int]$Arguments.startupTimeoutSeconds
         if ($parsed -ge 1 -and $parsed -le 60) { $timeoutSec = $parsed }

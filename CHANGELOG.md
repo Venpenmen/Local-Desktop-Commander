@@ -1,5 +1,13 @@
 # 更新记录
 
+## v1.2.2 — 三端统一与易用性稳定版（2026-12-23）
+
+- **Claude Remote MCP 正式支持**：通过共享 `transports/remote-mcp/profiles/{gemini,claude}.mjs` 参数化复用传输层，保持三端运行期独立隔离（独立互斥锁、运行目录、默认端口 `18770`、授权根、DPAPI 凭据与进程树）；新增 `management/LDC-Claude.ps1` 并接入 `LDC-Core/Protocol/Routes` 及 GUI 三端面板，默认冷启动超时调整为 45 秒。
+- **GUI「连接与设置」合并与 OAuth 凭据受控显隐**：合并「连接管理」与「运行设置」为单一三端切换导航页；新增 `gui/LocalSecretReader.cs` 本机 DPAPI 受控读取（不经 PowerShell stdout/管理 JSON API），支持默认掩码、一键安全复制、15s 重掩码、失焦/锁屏清零、排除剪贴板历史/云同步与 30s 序列号校验清除。
+- **M2 三端调用观测增强**：`trace.query` 自动聚合 Claude 观测目录，监听 `claude.state`，详情卡片显式展示脱敏的执行者 / 操作性质 / 被执行对象 / 回传状态。
+- **安装、打包与 CLI 缺陷修复**：`FirstRun-GUI.ps1` 新增 `Claude`/`All` 初始化；修复 `package-b7-rc.ps1` 相对输出路径缺陷（`tests/v122-package-path.ps1` 7/7）与 `LDC-CLI.ps1` 前导 UTF-8 BOM 解析缺陷；同步更新器白名单。
+- **验收与豁免披露**：已完成本地门禁、Node 完整 OAuth 测试、DPAPI 互操作/隔离（7/7）、v1.2.1→v1.2.2 原位升级（`files=403`）与中断回滚，以及 Claude Desktop 实机验收（OAuth 2.1/DCR、`read_file` 放行、越界拦截、M2 聚合）。豁免项：D（运行中代理切路）、F（写入断链实机演练）、30 分钟专机压测及 ChatGPT/Gemini 重复网页实测（沿用 v1.2.1 实机结论）。
+
 ## v1.2.1 — 双端自适应网络与离线可靠性稳定版（2026-12-23）
 
 - **内置 ChatGPT 自动中继与按端自适应路由（N1）**：ChatGPT 自动模式随内置 `p6` Tunnel 启动原生 Node 中继（`management/relay.mjs`），无需 Python 或外置中继脚本；按顺序探测最近成功代理、系统代理、进程环境、按端独立备用本机 HTTP 代理（最多 6 条，两端互不共享）及可配置直连回退。网络变化支持只读重探与限制响应暂停；仅在控制面连续失败、当前路径重验成功且两次确认空闲时才受控触发恢复，忙碌或证据不全时须人工确认，严禁自动重放写入。Gemini Host 启动路径独立记录，不干扰 Cloudflare 连接器或浏览器代理。
