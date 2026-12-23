@@ -324,10 +324,10 @@ public sealed class GuiState : INotifyPropertyChanged
     public bool GeminiCanOperate => Fresh && !Busy && GeminiAvailable;
     public bool GeminiCanStart => GeminiCanOperate && Get("gemini", "state") == "stopped";
     public bool GeminiCanStop => GeminiCanOperate && Get("gemini", "state") == "running";
-    public bool CanStartAny => (CanOperate && CanStart) || GeminiCanStart;
-    public bool CanStopAny => (CanOperate && CanStop) || GeminiCanStop;
+    public bool CanStartAny => (CanOperate && CanStart) || GeminiCanStart || ClaudeCanStart;
+    public bool CanStopAny => (CanOperate && CanStop) || GeminiCanStop || ClaudeCanStop;
     public string DualChannelHeaderSummary =>
-        $"ChatGPT：{ActualState}  ·  Gemini：{GeminiActualState}";
+        $"ChatGPT：{ActualState}  ·  Gemini：{GeminiActualState}  ·  Claude：{ClaudeActualState}";
     public string GeminiToolDescription =>
         Get("gemini", "state") == "running"
             ? $"运行中 · 已暴露 {Get("gemini", "toolCount") ?? "—"} 项工具（模式：{Get("gemini", "fileAccess", "actual", "toolMode") ?? "—"} / {GeminiPermissionHeadline}）"
@@ -383,4 +383,57 @@ public sealed class GuiState : INotifyPropertyChanged
     }
     public bool GeminiOAuthRunning => GeminiCanStop && Get("gemini", "connection", "mode") == "oauth";
     public bool GeminiRestartRequired => Get("gemini", "fileAccess", "restartRequired") == "True";
+
+    // M2: Claude unified triple-channel state bindings (read from Snapshot.claude)
+    public bool ClaudeAvailable => Fresh && Get("claude", "available") == "True" && (Get("claude","state") == "running" || Get("claude","dependenciesPresent") != "False");
+    public string ClaudeActualState => !Fresh ? "未知" : Get("claude", "state") switch
+    {
+        "running" => "运行中",
+        "starting" => "启动中",
+        "stopped" => "已停止",
+        "unsafe" => "状态异常",
+        _ => "未就绪"
+    };
+    public bool ClaudeCanOperate => Fresh && !Busy && ClaudeAvailable;
+    public bool ClaudeCanStart => ClaudeCanOperate && Get("claude", "state") == "stopped";
+    public bool ClaudeCanStop => ClaudeCanOperate && Get("claude", "state") == "running";
+    public string ClaudeServiceSummary =>
+        Get("claude", "state") == "running"
+            ? $"PID {Get("claude", "pid") ?? "—"} · 引擎 PID {Get("claude", "enginePid") ?? "—"} · 模式 {Get("claude", "fileAccess", "actual", "toolMode") ?? "—"}" +
+              (Get("claude", "host", "aclHardened") == "False" ? " · 警告：令牌 ACL 未收紧" : "")
+            : Get("claude", "state") == "unsafe"
+                ? $"进程归属异常：{Get("claude", "reason") ?? "请核查运行状态"}"
+                : "等待启动（独立于 ChatGPT / Gemini）";
+    public string ClaudeToolHeadline =>
+        Get("claude", "state") == "running" ? $"{Get("claude", "toolCount") ?? "—"} 项" : "未运行";
+    public string ClaudePermissionHeadline =>
+        (Get("claude", "fileAccess", "actual", "accessMode") ??
+         Get("claude", "fileAccess", "target", "accessMode")) switch
+        {
+            "restricted" => "Restricted",
+            "full" => "Full",
+            _ => "未知"
+        };
+    public string ClaudeTunnelSummary =>
+        $"提供商：{Get("claude", "connection", "tunnelProvider") ?? "未配置"}  ·  " +
+        $"公网状态：{Get("claude", "connection", "publicTunnel", "state") ?? "stopped"}  ·  " +
+        $"已校验：{(Get("claude", "connection", "publicTunnel", "verified") == "True" ? "是 (verified)" : "否")}\n" +
+        $"Host 代理：{(Get("claude", "host", "pid") is null ? "—" : Get("claude", "host", "proxy") ?? "未启用")}  ·  " +
+        $"Issuer：{Get("claude", "connection", "targetIssuer") ?? "未配置"}";
+    public string ClaudeCredentialSummary =>
+        $"Cloudflare Named Token：{(Get("claude", "connection", "tunnelCredentialsConfigured", "cloudflare-named") == "True" ? "已配置 (DPAPI)" : "未配置")}";
+    public string ClaudeOAuthSummary
+    {
+        get
+        {
+            if (Get("claude", "connection", "mode") != "oauth")
+                return "OAuth 网关未启动（启用 OAuth 后启动 Claude）";
+            var registered = Get("claude", "connection", "oauth", "clientRegistered") == "True" ? "已注册" : "未注册";
+            var dcr = Get("claude", "connection", "oauth", "dcrClientCount") ?? "0";
+            var grants = Get("claude", "connection", "oauth", "activeRefreshGrants") ?? "0";
+            var armed = Get("claude", "connection", "oauth", "preapprovalArmed") == "True" ? "已开启（5分钟内有效）" : "未开启";
+            return $"OAuth 2.1 运行中 · 手动客户端：{registered} · DCR 客户端：{dcr} · 有效授权：{grants} · 预授权：{armed}";
+        }
+    }
+    public bool ClaudeOAuthRunning => ClaudeCanStop && Get("claude", "connection", "mode") == "oauth";
 }

@@ -138,6 +138,32 @@ public sealed class ActivityRow
     public List<ActivityTimelineStep> Steps { get; } = [];
 
     public bool IsActive => Status is "running" or "waiting_input" || ExecutionStatus is "running" or "waiting_input";
+
+    // M2.5: Explicit redacted audit view (执行者 → 动作 → 被执行者 → 结果/送达态)
+    public string ActorDisplay
+    {
+        get
+        {
+            var client = string.IsNullOrWhiteSpace(ClientName) ? "客户端未知" : ClientName;
+            var engine = EnginePid > 0 ? $"engine PID {EnginePid}" : "engine 未知";
+            return $"{ProviderLabel}（{client} · {engine}）";
+        }
+    }
+    public string TargetDisplay =>
+        string.IsNullOrWhiteSpace(TargetSummary) || TargetSummary == "—"
+            ? (string.IsNullOrWhiteSpace(ExecutionId) ? "—" : ExecutionId)
+            : TargetSummary;
+    public string DeliveryStateLabel => Status switch
+    {
+        "received" => "已接收",
+        "running" or "waiting_input" => "执行中",
+        "completed" => "本地已完成（客户端回传以对端为准）",
+        "rejected" => "权限/策略拒绝",
+        "interrupted" => "进程中断（结果未知，请核对磁盘）",
+        "aborted" or "cancelled" => "已中止（结果未知，请核对磁盘）",
+        "failed" => "执行失败",
+        _ => Status
+    };
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorSummary);
     public bool HasExecutionId => !string.IsNullOrWhiteSpace(ExecutionId);
     public bool HasLinkedExecutions => LinkedExecutionIds.Count > 0;
@@ -419,6 +445,7 @@ public sealed class M2ActivityCenter : INotifyPropertyChanged
     {
         "openai" => "ChatGPT",
         "gemini" => "Gemini",
+        "claude" => "Claude",
         "local-dev" => "本地开发",
         "stdio" => "本地 stdio",
         null or "" => "unknown",

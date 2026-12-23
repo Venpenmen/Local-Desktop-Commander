@@ -56,27 +56,28 @@ public partial class MainWindow : Window
             await Refresh(true);
             LoadNetworkForm();
             await LoadGeminiFormsAsync();
+            await LoadClaudeFormsAsync();
             // Start polling after the first verified state. Logs are optional and may be slow.
             timer.Start();
             try { vm.ApplyLogLocations(await client.RequestAsync("logs")); }
             catch { /* logs are a secondary diagnostic, not a startup dependency */ }
         };
         InitializeRecovery();
-        Deactivated += (_, _) => MaskGeminiOAuthSecret();
+        Deactivated += (_, _) => { MaskGeminiOAuthSecret(); MaskClaudeOAuthSecret(); };
         SessionSwitchEventHandler sessionSwitch = (_, e) =>
         {
             if (e.Reason == SessionSwitchReason.SessionLock)
-                Dispatcher.BeginInvoke(MaskGeminiOAuthSecret);
+                Dispatcher.BeginInvoke(() => { MaskGeminiOAuthSecret(); MaskClaudeOAuthSecret(); });
         };
         SystemEvents.SessionSwitch += sessionSwitch;
         Pages.SelectionChanged += (_, e) =>
         {
             if (ReferenceEquals(e.Source, Pages) && Pages.SelectedIndex != 1)
-                MaskGeminiOAuthSecret();
+            { MaskGeminiOAuthSecret(); MaskClaudeOAuthSecret(); }
         };
         StateChanged += async (_,_) =>
         {
-            if (WindowState == WindowState.Minimized) MaskGeminiOAuthSecret();
+            if (WindowState == WindowState.Minimized) { MaskGeminiOAuthSecret(); MaskClaudeOAuthSecret(); }
             timer.Interval = TimeSpan.FromSeconds(WindowState == WindowState.Minimized ? 30 : 3);
             if (WindowState != WindowState.Minimized && !closing && !vm.Busy) await Refresh(false);
         };
@@ -93,7 +94,9 @@ public partial class MainWindow : Window
             closing = true;
             SystemEvents.SessionSwitch -= sessionSwitch;
             MaskGeminiOAuthSecret();
+            MaskClaudeOAuthSecret();
             geminiClipboardClearTimer?.Stop();
+            claudeClipboardClearTimer?.Stop();
             StopRecovery();
             timer.Stop();
             packageCheckCancel?.Cancel();

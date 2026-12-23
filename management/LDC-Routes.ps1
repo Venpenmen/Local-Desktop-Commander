@@ -1,5 +1,5 @@
 function Assert-ProviderName($Provider) {
- if($Provider -isnot [string] -or $Provider -cnotin 'openai','gemini'){throw 'INVALID_ARGUMENT'}
+ if($Provider -isnot [string] -or $Provider -cnotin 'openai','gemini','claude'){throw 'INVALID_ARGUMENT'}
 }
 function Convert-RoutePolicy($Value) {
  if($Value.allowDirect -isnot [bool] -or $Value.backups -isnot [array] -or $Value.backups.Count -gt 6){throw 'INVALID_ARGUMENT'}

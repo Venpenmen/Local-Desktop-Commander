@@ -40,9 +40,10 @@ async function main() {
   try {
     const runtime = resolve(req.runtime);
     const instance = req.instance ?? 'gemini-hosted';
+    const clientProfile = req.clientProfile ?? 'gemini';
     const op = req.operation;
     const args = req.arguments ?? {};
-    const runner = new GeminiRunner(runtime, { id: instance, onEvent: () => {} });
+    const runner = new GeminiRunner(runtime, { id: instance, clientProfile, onEvent: () => {} });
 
     let result;
     switch (op) {

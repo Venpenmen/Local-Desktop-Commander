@@ -8,12 +8,14 @@ import { GeminiRunner } from './runner.mjs';
 import { writeAtomicJson } from './config.mjs';
 
 function parseArgs(argv) {
-  const opts = { runtime: null, instance: 'gemini-hosted', instanceKey: null, oauth: false, tunnel: false };
+  const opts = { runtime: null, instance: 'gemini-hosted', instanceKey: null, oauth: false, tunnel: false, profile: 'gemini', cloudflaredBinary: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--runtime' && argv[i + 1]) { opts.runtime = resolve(argv[++i]); }
     else if (a === '--instance' && argv[i + 1]) { opts.instance = argv[++i]; }
     else if (a === '--instance-key' && argv[i + 1]) { opts.instanceKey = argv[++i]; }
+    else if (a === '--profile' && argv[i + 1]) { opts.profile = argv[++i]; }
+    else if (a === '--cloudflared' && argv[i + 1]) { opts.cloudflaredBinary = resolve(argv[++i]); }
     else if (a === '--proxy-port') {
       const port = argv[++i];
       if (!/^[1-9][0-9]{0,4}$/.test(port) || Number(port) > 65535) throw Error('INVALID_ARGUMENT');
@@ -100,7 +102,13 @@ async function main() {
       NO_PROXY: 'localhost,127.0.0.1,::1,[::1]'
     });
   }
-  const runner = new GeminiRunner(opts.runtime, { id: opts.instance, instanceKey: opts.instanceKey, onEvent: () => {} });
+  const runner = new GeminiRunner(opts.runtime, {
+    id: opts.instance,
+    instanceKey: opts.instanceKey,
+    clientProfile: opts.profile,
+    ...(opts.cloudflaredBinary ? { cloudflaredBinary: opts.cloudflaredBinary } : {}),
+    onEvent: () => {}
+  });
   const hostFile = join(runner.instance, 'host.json');
   const tokenFile = join(runner.instance, 'host-token.txt');
   const controlToken = randomBytes(32).toString('hex');
@@ -212,7 +220,8 @@ async function main() {
             if (runner.status.connection.mode !== 'oauth') {
               return sendJson(res, 409, { ok: false, error: 'OAUTH_GATEWAY_NOT_RUNNING' });
             }
-            return sendJson(res, 200, { ok: true, result: runner.gateway.armApproval() });
+            const body = await readJsonBody(req);
+            return sendJson(res, 200, { ok: true, result: runner.gateway.armApproval({ allowDynamicClient: body?.allowDynamicClient === true }) });
           }
           if (req.method === 'POST' && url.pathname === '/oauth/revoke') {
             if (runner.status.connection.mode !== 'oauth') {

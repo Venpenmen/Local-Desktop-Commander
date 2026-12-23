@@ -17,6 +17,7 @@ $script:TaskPath = Join-Path $script:DataDir 'task.json'
 . (Join-Path $PSScriptRoot 'LDC-OpenAI.ps1')
 . (Join-Path $PSScriptRoot 'LDC-RouteControl.ps1')
 . (Join-Path $PSScriptRoot 'LDC-Gemini.ps1')
+. (Join-Path $PSScriptRoot 'LDC-Claude.ps1')
 . (Join-Path $PSScriptRoot 'LDC-Extensions.ps1')
 . (Join-Path $PSScriptRoot 'LDC-VersionPackages.ps1')
 
@@ -40,6 +41,10 @@ if (Test-Path -LiteralPath $script:GeminiHostScript -PathType Leaf) {
     $script:LdcAdapters['gemini'] = @{
         describe = { param($health) Get-LdcGeminiDescriptor }
         launch = { param($version,$mode) Start-LdcGemini @{} }
+    }
+    $script:LdcAdapters['claude'] = @{
+        describe = { param($health) Get-LdcClaudeDescriptor }
+        launch = { param($version,$mode) Start-LdcClaude @{} }
     }
 }
 

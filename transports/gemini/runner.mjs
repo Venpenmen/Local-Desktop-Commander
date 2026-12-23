@@ -18,10 +18,11 @@ function processAlive(pid) {
 }
 export class GeminiRunner {
   constructor(runtime, { id = 'gemini-c4', instanceKey = null, onEvent = () => {}, timeout = 20000,
-    tunnelFactory, ngrokBinary, cloudflaredBinary } = {}) {
+    tunnelFactory, ngrokBinary, cloudflaredBinary, clientProfile = 'gemini' } = {}) {
     this.runtime = resolve(runtime);
     this.id = id;
     this.instanceKey = instanceKey;
+    this.clientProfile = clientProfile;
     this.onEvent = onEvent;
     this.timeout = timeout;
     this.tunnelFactory = tunnelFactory;
@@ -66,7 +67,7 @@ export class GeminiRunner {
     const live = this.gateway?.status();
     const effective = this.bridge?.config ?? null;
     return {
-      instance: this.id, transport: 'gemini',
+      instance: this.id, transport: this.clientProfile,
       state: live?.state ?? (this.starting ? 'starting' : 'stopped'),
       pid: live?.pid ?? null, enginePid: this.bridge?.pid ?? null,
       port: live?.port ?? null,
@@ -231,7 +232,7 @@ export class GeminiRunner {
         try { this.onEvent({ instance: this.id, ...event }); } catch {}
       };
       this.bridge = await createBridge(this.config, this.instance, {
-        onEvent: log, timeout: this.timeout, instanceKey: this.instanceKey
+        onEvent: log, timeout: this.timeout, instanceKey: this.instanceKey, provider: this.clientProfile
       });
       if(dynamic){
         // Keep the public entry inaccessible while the random hostname is unknown.
@@ -254,7 +255,7 @@ export class GeminiRunner {
         writeAtomicJson(this.connectionFile,this.connection);
         this.gateway=await createOAuthGateway(this.bridge,this.instance,{
           issuer:new URL(issuer),configRevision:configStatus(this.config,this.config).revision,
-          timeout:this.timeout,onEvent:log
+          timeout:this.timeout,onEvent:log,clientProfile:this.clientProfile
         });
         this.relay.attach(this.gateway.port);
       }else {
@@ -262,7 +263,7 @@ export class GeminiRunner {
           issuer:new URL(this.connection.issuer),
           port:this.tunnelConfig.provider==='cloudflare-named'?this.tunnelConfig.localPort:0,
           configRevision:configStatus(this.config,this.config).revision,
-          timeout:this.timeout,onEvent:log
+          timeout:this.timeout,onEvent:log,clientProfile:this.clientProfile
         }):await createGateway(this.bridge,{timeout:this.timeout,onEvent:log});
         if(tunnel){
           const isNgrok=this.tunnelConfig.provider==='ngrok';

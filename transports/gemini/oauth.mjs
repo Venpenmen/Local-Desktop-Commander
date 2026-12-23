@@ -7,19 +7,29 @@ import {
   InvalidScopeError, InvalidTargetError, InvalidTokenError
 } from '@modelcontextprotocol/sdk/server/auth/errors.js';
 import { createSecretStore } from './secret-store.mjs';
+import { geminiProfile } from '../remote-mcp/profiles/gemini.mjs';
+import { claudeProfile } from '../remote-mcp/profiles/claude.mjs';
 
-const googleCallback = /^https:\/\/oauth-redirect(?:-sandbox|-test)?\.googleusercontent\.com\/[ra]\/[A-Za-z0-9._~-]+$/;
+const profiles = Object.freeze({
+  gemini: geminiProfile,
+  claude: claudeProfile
+});
 const random = () => randomBytes(32).toString('base64url');
 const now = () => Math.floor(Date.now() / 1000);
 const scope = 'ldc:invoke';
 
-/** Official-web OAuth adapted from verified C2 manual-client/PKCE flow.
- * Grants are bound to an exact instance, HTTPS issuer and config revision.
+/** Shared remote MCP OAuth 2.1 provider (Gemini manual/PKCE + Claude DCR/manual/PKCE).
+ * Grants are bound to an exact instance, profile, HTTPS issuer and config revision.
  * Persisted state is encrypted per Windows user with DPAPI, never plaintext. */
 export function createGeminiOAuth({
   issuer, instance, configRevision, serveMcp, log = () => {},
-  tokenSeconds = 600, refreshSeconds = 30 * 24 * 3600
+  tokenSeconds = 600, refreshSeconds = 30 * 24 * 3600,
+  clientProfile = 'gemini'
 }) {
+  if (!Object.hasOwn(profiles, clientProfile)) throw Error('INVALID_CLIENT_PROFILE');
+  const profile = profiles[clientProfile];
+  const allowedCallback = profile.callbackPattern;
+  const allowDcr = profile.allowDcr;
   if (!(issuer instanceof URL) ||
       !(issuer.protocol === 'https:' || issuer.hostname === '127.0.0.1') ||
       !/^[a-f0-9]{64}$/i.test(configRevision)) throw Error('INVALID_OAUTH_IDENTITY');
@@ -65,7 +75,17 @@ export function createGeminiOAuth({
     map.set(key,value); save();
   };
   const checkResource = requested => {
-    if (requested && requested.href !== resource.href) throw new InvalidTargetError('Unrecognized MCP resource');
+    if (!requested) return;
+    if (requested.href === resource.href) return;
+    if (profile.acceptRootOrTrailingResource && requested.origin === resource.origin &&
+        (requested.pathname === '/' || requested.pathname === '/mcp' || requested.pathname === '/mcp/')) {
+      log({ event: 'oauth-resource-accepted', path: requested.pathname });
+      return;
+    }
+    if (allowDcr) {
+      log({ event: 'oauth-resource-rejected', path: requested.pathname, sameOrigin: requested.origin === resource.origin });
+    }
+    throw new InvalidTargetError('Unrecognized MCP resource');
   };
   const findCode = (client,code) => {
     const grant = lookup(codes, code);
@@ -83,29 +103,39 @@ export function createGeminiOAuth({
   };
   function status(){
     return {clientRegistered:Boolean(manual),callbackRegistered:Boolean(manual?.redirect_uris?.length),
+      dcrClientCount:registered.size,
       preapprovalArmed:Boolean(preapproval?.expiresAt>now()),
       activeRefreshGrants:[...refresh.values()].filter(g=>g.expiresAt>now()).length,
+      profile:profile.id,
       issuer:issuer.origin,resource:resource.href,configRevision};
   }
   function registerManual(callback){
-    if(typeof callback!=='string' || !googleCallback.test(callback)) throw Error('INVALID_GOOGLE_CALLBACK');
+    if(typeof callback!=='string' || !allowedCallback.test(callback)) throw Error(profile.invalidCallbackError);
     if(manual?.redirect_uris?.includes(callback)) return {updated:false, client:structuredClone(manual)};
     manual={client_id:random(),client_secret:random(),redirect_uris:[callback],
       token_endpoint_auth_method:'client_secret_basic',grant_types:['authorization_code','refresh_token'],
-      response_types:['code'],client_name:'Local DC Gemini'};
+      response_types:['code'],client_name:profile.clientName};
     preapproval=null;registered.clear();codes.clear();tokens.clear();refresh.clear();save();
     log({event:'oauth-manual-client-registered'});
     return {updated:true,client:structuredClone(manual)};
   }
-  function armApproval(){
-    if(!manual) throw Error('CLIENT_NOT_CONFIGURED');
-    preapproval={clientId:manual.client_id,callback:manual.redirect_uris[0],
-      revision:configRevision,expiresAt:now()+300};
-    save();log({event:'oauth-preapproval-armed'});
-    return {armed:true,expiresAt:preapproval.expiresAt};
+  function armApproval({ allowDynamicClient = false } = {}){
+    const dynamicAllowed = allowDcr && allowDynamicClient === true;
+    if(!manual && !dynamicAllowed) throw Error('CLIENT_NOT_CONFIGURED');
+    preapproval={
+      clientId:dynamicAllowed ? null : manual.client_id,
+      callback:dynamicAllowed ? null : manual.redirect_uris[0],
+      allowDynamicClient:dynamicAllowed,
+      revision:configRevision,expiresAt:now()+300
+    };
+    save();log({event:'oauth-preapproval-armed', allowDynamicClient:dynamicAllowed});
+    return {armed:true,expiresAt:preapproval.expiresAt,allowDynamicClient:dynamicAllowed};
   }
   function consumeApproval(id,callback){
-    const valid=preapproval?.clientId===id && preapproval?.callback===callback &&
+    const exactMatch = preapproval?.clientId===id && preapproval?.callback===callback;
+    const dynamicMatch = allowDcr && preapproval?.allowDynamicClient===true &&
+      typeof id==='string' && Boolean(lookup(registered, id)) && allowedCallback.test(callback);
+    const valid=(exactMatch || dynamicMatch) &&
       preapproval?.revision===configRevision && preapproval?.expiresAt>now();
     if(valid){preapproval=null;save();}
     return Boolean(valid);
@@ -121,22 +151,36 @@ export function createGeminiOAuth({
         return lookup(registered,id)?.client;
       },
       async registerClient(client){
-        if(client.redirect_uris?.length!==1 || !googleCallback.test(client.redirect_uris[0]) ||
+        if(client.redirect_uris?.length!==1 || !allowedCallback.test(client.redirect_uris[0]) ||
             ![undefined,'none','client_secret_basic','client_secret_post'].includes(client.token_endpoint_auth_method))
-          throw new InvalidClientMetadataError('Expected one supported Google HTTPS callback');
+          throw new InvalidClientMetadataError(
+            allowDcr ? 'Expected one supported Claude HTTPS callback' : 'Expected one supported Google HTTPS callback'
+          );
         client.token_endpoint_auth_method??='client_secret_basic';
         insert(registered,client.client_id,{client,expiresAt:now()+7200},20);
-        log({event:'oauth-client-registered'});
+        log({event:'oauth-client-registered', profile:profile.id, authMethod:client.token_endpoint_auth_method});
         return client;
       }
     },
     async authorize(client,params,res){
+      const isManualClient = manual?.client_id===client.client_id &&
+        manual.redirect_uris.includes(params.redirectUri);
+      const dynamicClient = allowDcr ? lookup(registered, client.client_id)?.client : null;
+      const isDynamicClient = Boolean(dynamicClient?.redirect_uris?.includes(params.redirectUri));
+      if (allowDcr) {
+        log({
+          event: 'oauth-authorize-request',
+          clientMode: isManualClient ? 'manual' : (isDynamicClient ? 'dcr' : 'unknown'),
+          scopeCount: params.scopes.length,
+          resourcePath: params.resource?.pathname ?? null,
+          hasCodeChallenge: Boolean(params.codeChallenge)
+        });
+      }
       checkResource(params.resource);
       if(params.scopes.some(item=>item!==scope)) throw new InvalidScopeError('Unsupported scope');
       if(!/^[A-Za-z0-9_-]{43}$/.test(params.codeChallenge))
         throw new InvalidRequestError('Expected S256 PKCE challenge');
-      if(!manual?.client_secret || client.client_id!==manual.client_id ||
-          !manual.redirect_uris.includes(params.redirectUri))
+      if(!(isManualClient && manual?.client_secret) && !isDynamicClient)
         throw new InvalidRequestError('Use the locally registered client');
       if(!consumeApproval(client.client_id,params.redirectUri)){
         log({event:'oauth-preapproval-required'});
@@ -176,8 +220,10 @@ export function createGeminiOAuth({
     },
     async verifyAccessToken(token){
       const auth=lookup(tokens,token);
+      const validManual = manual?.client_id===auth?.clientId;
+      const validDynamic = allowDcr && Boolean(auth && lookup(registered, auth.clientId));
       if(!auth || auth.configRevision!==configRevision || !lookup(refresh,auth.refreshToken) ||
-          manual?.client_id!==auth.clientId)
+          (!validManual && !validDynamic))
         throw new InvalidTokenError('Unknown, expired or revoked credential');
       return {...auth,token,resource:new URL(auth.resource)};
     },
@@ -203,7 +249,7 @@ export function createGeminiOAuth({
   });
   const authRouter=mcpAuthRouter({
     provider,issuerUrl:issuer,resourceServerUrl:resource,
-    scopesSupported:[scope],resourceName:'Local DC Gemini',
+    scopesSupported:[scope],resourceName:profile.resourceName,
     clientRegistrationOptions:{clientSecretExpirySeconds:7200}
   });
   app.get('/.well-known/oauth-authorization-server',(_req,res)=>res.json({
@@ -217,14 +263,14 @@ export function createGeminiOAuth({
   }));
   app.get('/.well-known/oauth-protected-resource',(_req,res)=>res.json({
     resource:resource.href,authorization_servers:[issuer.href],scopes_supported:[scope],
-    resource_name:'Local DC Gemini'
+    resource_name:profile.resourceName
   }));
   app.post('/register',express.json({limit:'4kb'}));
   app.post(['/token','/revoke'],express.urlencoded({extended:false,limit:'4kb'}),(req,res,next)=>{
     const authorization=req.headers.authorization;
     if(!authorization)return next();
     const match=/^Basic ([A-Za-z0-9+/]+={0,2})$/i.exec(authorization);
-    const invalid=()=>res.status(401).set('WWW-Authenticate','Basic realm="LDC Gemini"').json({error:'invalid_client'});
+    const invalid=()=>res.status(401).set('WWW-Authenticate',`Basic realm="${profile.realm}"`).json({error:'invalid_client'});
     if(!match || !req.body || req.body.client_id!==undefined || req.body.client_secret!==undefined)
       return invalid();
     const pair=Buffer.from(match[1],'base64').toString('utf8');

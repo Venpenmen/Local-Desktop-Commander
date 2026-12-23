@@ -7,7 +7,7 @@ import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { expectedTools, projectRoot, validateConfig } from './config.mjs';
 
 const install = join(projectRoot, 'engine');
-export async function createBridge(config, instance, { onEvent = () => {}, timeout = 20000, transportFactory, instanceKey = null } = {}) {
+export async function createBridge(config, instance, { onEvent = () => {}, timeout = 20000, transportFactory, instanceKey = null, provider = 'gemini' } = {}) {
   const target = validateConfig(config, instance);
   if (!Number.isInteger(timeout) || timeout < 100 || timeout > 60000)
     throw Error('INVALID_TIMEOUT');
@@ -35,8 +35,8 @@ export async function createBridge(config, instance, { onEvent = () => {}, timeo
   );
   // Full mode is unavailable on the legacy local-dev tunnel, not on an explicitly
   // acknowledged isolated native stdio child. It is never network-exposed here.
-  env.LOCAL_DC_TRANSPORT = target.accessMode === 'full' ? 'gemini-stdio' : 'local-dev';
-  env.LOCAL_DC_PROVIDER = 'gemini';
+  env.LOCAL_DC_TRANSPORT = target.accessMode === 'full' ? `${provider}-stdio` : 'local-dev';
+  env.LOCAL_DC_PROVIDER = provider;
   if (typeof instanceKey === 'string' && instanceKey.trim()) {
     env.LOCAL_DC_INSTANCE_KEY = instanceKey.trim();
   }
@@ -45,7 +45,7 @@ export async function createBridge(config, instance, { onEvent = () => {}, timeo
     args: [launcher, '--test-run', ...(target.terminal ? ['--terminal'] : [])],
     cwd: target.root, env, stderr: 'pipe'
   });
-  const client = new Client({ name: 'ldc-gemini-adapter', version: '0.2.0' });
+  const client = new Client({ name: `ldc-${provider}-adapter`, version: '0.2.0' });
   try {
     await client.connect(transport, { timeout: Math.max(timeout, 12000) });
     const discovered = (await client.listTools({}, { timeout })).tools;

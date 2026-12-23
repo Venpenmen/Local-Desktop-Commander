@@ -116,7 +116,7 @@ try{
   if($rel.EndsWith('/')){continue}
   if($rel -match '(?i)(^|/)(?:runtime|node_modules|credentials|test-runtime|\.git)(/|$)' -or
     $rel -match '(?i)(^|/)(?:gemini\.initialized|profile\.local\.yaml|allowed-root\.txt|access-mode\.txt|versions\.json|instance\.local\.json|.*\.dpapi|.*\.env)$'){throw 'PRIVATE_PATH_IN_UPDATE'}
-  if($rel -notmatch '^(?:GUI/|engine/(?:upstream/|ripgrep/|ripgrep-LICENSE$|stdio\.mjs$|LocalDC\.ps1$)|management/(?:relay\.mjs$|[A-Za-z0-9.-]+\.ps1$|versions\.example\.json$)|transports/openai/|transports/gemini/(?:[A-Za-z0-9_-]+\.mjs|(?:package|package-lock|manifest)\.json)|scripts/|docs/|README(?:\.zh-CN)?\.md$|LICENSE$|SECURITY\.md$|THIRD_PARTY_NOTICES\.md$|(?:B7-RC-MANIFEST|LDC-RELEASE-MANIFEST)\.json$|(?:Setup|Start|Migrate|Update|Upgrade-Existing|LDC-Manager)[A-Za-z0-9-]*\.cmd$)'){
+  if($rel -notmatch '^(?:GUI/|engine/(?:upstream/|ripgrep/|ripgrep-LICENSE$|stdio\.mjs$|LocalDC\.ps1$)|management/(?:relay\.mjs$|[A-Za-z0-9.-]+\.ps1$|versions\.example\.json$)|transports/openai/|transports/gemini/(?:[A-Za-z0-9_-]+\.mjs|(?:package|package-lock|manifest)\.json)|transports/remote-mcp/profiles/[A-Za-z0-9_-]+\.mjs$|transports/claude/manifest\.json$|scripts/|docs/|README(?:\.zh-CN)?\.md$|LICENSE$|SECURITY\.md$|THIRD_PARTY_NOTICES\.md$|(?:B7-RC-MANIFEST|LDC-RELEASE-MANIFEST)\.json$|(?:Setup|Start|Migrate|Update|Upgrade-Existing|LDC-Manager)[A-Za-z0-9-]*\.cmd$)'){
    throw ('UNEXPECTED_UPDATE_PATH: '+$rel)
   }
   if(!$seen.Add($rel)){throw 'DUPLICATE_ENTRY'}
@@ -156,7 +156,7 @@ try{
   }else{''}
   if($releaseVersion -notmatch '^\d+\.\d+\.\d+$' -or [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $stage 'GUI/LocalDC.Gui.exe')).FileVersion -ne ($releaseVersion+'.0')){throw 'UNSUPPORTED_TARGET_VERSION'}
   $release=[IO.File]::ReadAllText($publicManifest)|ConvertFrom-Json
-  foreach($required in 'management/relay.mjs','management/LDC-Routes.ps1','management/LDC-RouteControl.ps1','management/LDC-Core.ps1','management/LDC-Protocol.ps1','engine/stdio.mjs','engine/upstream/dist/index.js','transports/gemini/host.mjs','scripts/FirstRun-GUI.ps1','management/LDC-Installation.ps1','management/LDC-Verify.ps1'){
+  foreach($required in 'management/relay.mjs','management/LDC-Routes.ps1','management/LDC-RouteControl.ps1','management/LDC-Core.ps1','management/LDC-Protocol.ps1','management/LDC-Claude.ps1','engine/stdio.mjs','engine/upstream/dist/index.js','transports/gemini/host.mjs','transports/remote-mcp/profiles/gemini.mjs','transports/remote-mcp/profiles/claude.mjs','transports/claude/manifest.json','scripts/FirstRun-GUI.ps1','management/LDC-Installation.ps1','management/LDC-Verify.ps1'){
    if(!$seen.Contains($required)){throw 'INCOMPLETE_RELEASE_PACKAGE'}
   }
   if($release.product -ne 'Local Desktop Commander' -or $release.GUI -ne 'win-x64/self-contained'){throw 'UNSUPPORTED_PACKAGE'}

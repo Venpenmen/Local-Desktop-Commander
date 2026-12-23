@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "claude",
+  "name": "Claude Desktop / Web (Remote MCP)",
+  "version": "1.2.2",
+  "contract": 1,
+  "engineProtocol": "mcp-stdio-via-remote-streamable-http",
+  "status": "integrated",
+  "capabilities": {
+    "remoteOAuth": true,
+    "dcr": true,
+    "manualOAuth": true,
+    "namedTunnel": true,
+    "localRootIsolation": true
+  },
+  "sharedTransport": "transports/remote-mcp"
+}

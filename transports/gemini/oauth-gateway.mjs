@@ -7,7 +7,7 @@ import { createGeminiOAuth } from './oauth.mjs';
  * There is no unauthenticated route to the C4 gateway on the public endpoint. */
 export async function createOAuthGateway(bridge,instance,{
   issuer:publishedIssuer,configRevision,port=0,timeout=30000,onEvent=()=>{},
-  tokenSeconds=600,refreshSeconds=30*86400
+  tokenSeconds=600,refreshSeconds=30*86400,clientProfile='gemini'
 }={}){
   if(!Number.isInteger(port)||port<0||port>65535)throw Error('INVALID_OAUTH_PORT');
   if(publishedIssuer!==undefined &&
@@ -23,6 +23,12 @@ export async function createOAuthGateway(bridge,instance,{
   });
   const proxy=(req,res)=>{
     if(req.method!=='POST'||req.headers.origin){
+      onEvent({
+        event:'oauth-proxy-rejected',
+        method:req.method,
+        hasOrigin:Boolean(req.headers.origin),
+        status:req.method==='POST'?403:405
+      });
       return res.status(req.method==='POST'?403:405).end();
     }
     const hasLength=req.headers['content-length']!==undefined;
@@ -65,8 +71,8 @@ export async function createOAuthGateway(bridge,instance,{
     const origin=publishedIssuer??new URL('http://127.0.0.1:'+server.address().port);
     const oauth=createGeminiOAuth({
       issuer:origin,instance,configRevision,serveMcp:proxy,onEvent,
-      log:event=>onEvent({event:event.event??'oauth-event'}),
-      tokenSeconds,refreshSeconds
+      log:event=>onEvent({event:event.event??'oauth-event',...event}),
+      tokenSeconds,refreshSeconds,clientProfile
     });
     app=oauth.app;
     let closed=false;

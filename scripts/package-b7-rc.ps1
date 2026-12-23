@@ -72,7 +72,9 @@ if($CandidateId -eq 'LDC-v1.2.1-Windows-x64'){
     }
     # Gemini's production runtime is shipped as locked source, never as live runtime/credentials.
     foreach($rel in @('transports/gemini/package.json','transports/gemini/package-lock.json',
-        'transports/gemini/manifest.json','docs/RELEASE-NOTES-v1.2.1.md',
+        'transports/gemini/manifest.json','transports/claude/manifest.json',
+        'transports/remote-mcp/profiles/gemini.mjs','transports/remote-mcp/profiles/claude.mjs',
+        'docs/RELEASE-NOTES-v1.2.1.md',
         'docs/m1-gemini-unified-contract.md','docs/m2-observability.md')){Add-File $rel}
     foreach($module in (Get-ChildItem -LiteralPath (Join-Path $project 'transports/gemini') -Filter '*.mjs' -File |
         Where-Object { $_.Name -notmatch '\.test\.mjs$' })){

@@ -372,7 +372,7 @@
                                 <StackPanel VerticalAlignment="Center">
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
                                         <Border Style="{StaticResource ScopeBadgeShared}">
-                                            <TextBlock Text="双端共享" Style="{StaticResource ScopeBadgeText}"/>
+                                            <TextBlock Text="三端共享" Style="{StaticResource ScopeBadgeText}"/>
                                         </Border>
                                         <TextBlock Text="统一实例总控" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
                                     </StackPanel>
@@ -380,7 +380,7 @@
                                 </StackPanel>
                             </DockPanel>
                         </Border>
-                        <UniformGrid Columns="2">
+                        <UniformGrid Columns="3">
                             <Border Style="{StaticResource Card}" Margin="0,0,6,12">
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
@@ -429,12 +429,37 @@
                                     </WrapPanel>
                                 </StackPanel>
                             </Border>
+                            <Border Style="{StaticResource Card}" Margin="6,0,0,12">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
+                                        <Border Style="{StaticResource ScopeBadgeShared}">
+                                            <TextBlock Text="Claude" Style="{StaticResource ScopeBadgeText}"/>
+                                        </Border>
+                                        <TextBlock Text="Claude 远程 MCP 通道" Style="{StaticResource Hint}" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding ClaudeActualState}" FontSize="26" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource Accent}" Margin="0,2,0,2"/>
+                                    <TextBlock Text="{Binding ClaudeServiceSummary}" Foreground="{DynamicResource TextSecondary}"
+                                               FontSize="12" Margin="0,0,0,6"/>
+                                    <TextBlock Text="{Binding ClaudeToolHeadline, StringFormat=工具：{0}}" FontSize="12"
+                                               Foreground="{DynamicResource Accent}" FontWeight="SemiBold"/>
+                                    <TextBlock Text="{Binding ClaudePermissionHeadline, StringFormat=文件权限：{0}}" FontSize="12"
+                                               Foreground="{DynamicResource TextSecondary}" Margin="0,2,0,10"/>
+                                    <WrapPanel IsEnabled="{Binding ClaudeCanOperate}">
+                                        <Button Content="启动" Click="ClaudeStart_Click" IsEnabled="{Binding ClaudeCanStart}"
+                                                Style="{StaticResource PrimaryButton}"/>
+                                        <Button Content="停止" Click="ClaudeStop_Click" IsEnabled="{Binding ClaudeCanStop}"/>
+                                        <Button Content="重启" Click="ClaudeRestart_Click" IsEnabled="{Binding ClaudeCanStop}"/>
+                                        <Button Content="公网探测" Click="ClaudeTunnelCheck_Click" IsEnabled="{Binding ClaudeCanStop}"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
                         </UniformGrid>
                         <Border Style="{StaticResource Card}">
                             <StackPanel>
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,9">
                                     <Border Style="{StaticResource ScopeBadgeShared}">
-                                        <TextBlock Text="双端共享" Style="{StaticResource ScopeBadgeText}"/>
+                                        <TextBlock Text="三端共享" Style="{StaticResource ScopeBadgeText}"/>
                                     </Border>
                                     <TextBlock Text="通道摘要与运行详情" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
                                 </StackPanel>
@@ -476,7 +501,7 @@
                                       SelectionChanged="ConfigScope_Changed" AutomationProperties.Name="提供端配置切换">
                                 <ComboBoxItem Tag="chatgpt" Content="ChatGPT" IsSelected="True"/>
                                 <ComboBoxItem Tag="gemini" Content="Gemini"/>
-                                <ComboBoxItem Tag="claude" Content="Claude（即将集成）"/>
+                                <ComboBoxItem Tag="claude" Content="Claude"/>
                                 <ComboBoxItem Tag="shared" Content="共享与向导"/>
                             </ComboBox>
                             <TextBlock Text="连接与设置" Style="{StaticResource PageTitle}" VerticalAlignment="Center"/>
@@ -812,9 +837,103 @@
                         <StackPanel x:Name="ClaudeConfigPanel" Visibility="Collapsed">
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
-                                    <TextBlock Text="Claude 远程 MCP（v1.2.2 Milestone 2 即将集成）" Style="{StaticResource SectionTitle}" Margin="0,0,0,8"/>
-                                    <TextBlock Text="阶段 0 Spike 已在 Claude Desktop（Free）完成实机验证（OAuth 2.1 + DCR + 本机 5 分钟预授权 + Cloudflare Named Tunnel，读写与跨根拒绝均通过）。" Style="{StaticResource Hint}" Margin="0,0,0,6"/>
-                                    <TextBlock Text="Milestone 2 将接入共享传输层（transports/remote-mcp/）、LDC-Claude.ps1 独立管理适配器、独立授权根/DPAPI/端口及 M2 三端调用观测。" Style="{StaticResource Hint}"/>
+                                    <TextBlock Text="Claude 公网隧道状态与探测" Style="{StaticResource SectionTitle}" Margin="0,0,0,6"/>
+                                    <TextBlock Text="{Binding ClaudeTunnelSummary}" FontSize="13" LineHeight="22"/>
+                                    <TextBlock Text="{Binding ClaudeCredentialSummary}" Style="{StaticResource Hint}" Margin="0,6,0,10"/>
+                                    <WrapPanel>
+                                        <Button Content="启动 Claude" Click="ClaudeStart_Click" IsEnabled="{Binding ClaudeCanStart}" Style="{StaticResource PrimaryButton}"/>
+                                        <Button Content="停止 Claude" Click="ClaudeStop_Click" IsEnabled="{Binding ClaudeCanStop}"/>
+                                        <Button Content="重启 Claude" Click="ClaudeRestart_Click" IsEnabled="{Binding ClaudeCanStop}"/>
+                                        <Button Content="公网探测 (verified)" Click="ClaudeTunnelCheck_Click" IsEnabled="{Binding ClaudeCanStop}"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Claude OAuth 2.1 / DCR 授权与受控凭据" Style="{StaticResource SectionTitle}" Margin="0,0,0,6"/>
+                                    <TextBlock Text="{Binding ClaudeOAuthSummary}" Style="{StaticResource Hint}" Margin="0,0,0,6"/>
+                                    <TextBlock Text="Claude Desktop 支持自动 DCR 注册：开启「一键预授权（DCR · 5分钟）」后即可直接关联，通常无需手填 Client ID / Secret。" Style="{StaticResource Hint}" Margin="0,0,0,8"/>
+                                    <Border Background="{DynamicResource SurfaceAlt}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,0,8">
+                                        <StackPanel>
+                                            <TextBlock Text="可选手动客户端凭据（按需本地 DPAPI 解密，不经过管理 JSON API）" Style="{StaticResource Hint}" Margin="0,0,0,6"/>
+                                            <DockPanel Margin="0,0,0,6">
+                                                <Button DockPanel.Dock="Right" Content="复制 ID" Click="ClaudeOAuthCopyId_Click" Margin="8,0,0,0"/>
+                                                <TextBox x:Name="ClaudeOAuthClientId" IsReadOnly="True" Text="点击复制或显示后按需读取" FontFamily="Consolas" FontSize="12"/>
+                                            </DockPanel>
+                                            <DockPanel>
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                                                    <Button x:Name="ClaudeOAuthRevealBtn" Content="显示" Click="ClaudeOAuthReveal_Click"/>
+                                                    <Button Content="复制 Secret" Click="ClaudeOAuthCopySecret_Click" Margin="0"/>
+                                                </StackPanel>
+                                                <TextBox x:Name="ClaudeOAuthClientSecret" IsReadOnly="True" Text="••••••••••••••••••••••" FontFamily="Consolas" FontSize="12"/>
+                                            </DockPanel>
+                                        </StackPanel>
+                                    </Border>
+                                    <WrapPanel IsEnabled="{Binding ClaudeOAuthRunning}">
+                                        <Button Content="一键预授权（DCR · 5分钟）" Click="ClaudeOAuthArmDcr_Click" Style="{StaticResource PrimaryButton}"/>
+                                        <Button Content="撤销全部授权" Click="ClaudeOAuthRevoke_Click"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Claude 工具模式与独立授权根目录（停止后可修改）" Style="{StaticResource SectionTitle}" Margin="0,0,0,8"/>
+                                    <UniformGrid Columns="2" Margin="0,0,0,8">
+                                        <StackPanel Margin="0,0,8,0">
+                                            <TextBlock Text="文件访问权限" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                            <ComboBox x:Name="ClaudeAccessMode" SelectedValuePath="Tag">
+                                                <ComboBoxItem Tag="restricted" Content="Restricted（仅限授权目录）"/>
+                                                <ComboBoxItem Tag="full" Content="Full（跨本机盘符 · 需确认）"/>
+                                            </ComboBox>
+                                        </StackPanel>
+                                        <StackPanel Margin="8,0,0,0">
+                                            <TextBlock Text="工具模式" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                            <ComboBox x:Name="ClaudeToolMode" SelectedValuePath="Tag">
+                                                <ComboBoxItem Tag="files" Content="文件模式（14 项工具）"/>
+                                                <ComboBoxItem Tag="terminal" Content="完整终端模式（21 项 · 当前用户权限）"/>
+                                            </ComboBox>
+                                        </StackPanel>
+                                    </UniformGrid>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <Button DockPanel.Dock="Right" Content="浏览…" Click="ClaudeBrowseRoot_Click" Margin="8,0,0,0"/>
+                                        <TextBox x:Name="ClaudeRootPath"/>
+                                    </DockPanel>
+                                    <WrapPanel>
+                                        <Button Content="读取 Claude 配置" Click="ClaudeLoadConfig_Click" IsEnabled="{Binding ClaudeAvailable}"/>
+                                        <Button Content="保存 Claude 权限与模式" Click="ClaudeSaveConfig_Click" Style="{StaticResource PrimaryButton}" IsEnabled="{Binding ClaudeCanStart}"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Claude 公网隧道配置与独立 DPAPI 凭据" Style="{StaticResource SectionTitle}" Margin="0,0,0,8"/>
+                                    <UniformGrid Columns="2" Margin="0,0,0,8">
+                                        <StackPanel Margin="0,0,6,0">
+                                            <TextBlock Text="固定 HTTPS Issuer" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                            <TextBox x:Name="ClaudeTunnelIssuer" ToolTip="例如 https://ldc-claude.example.org"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="6,0,0,0">
+                                            <TextBlock Text="本地回环端口" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                            <TextBox x:Name="ClaudeTunnelPort" Text="18770"/>
+                                        </StackPanel>
+                                    </UniformGrid>
+                                    <CheckBox x:Name="ClaudeProxyEnabled" IsThreeState="True" Content="Claude 代理（空框直连 · 勾选手动 · 横线自动）" Margin="0,0,0,6"/>
+                                    <DockPanel Margin="0,0,0,8">
+                                        <Button DockPanel.Dock="Right" Content="保存代理" Click="ClaudeSaveProxy_Click" Margin="8,0,0,0"/>
+                                        <TextBox x:Name="ClaudeProxyAddress" ToolTip="仅限本机 HTTP 代理（如 localhost:8080）"/>
+                                    </DockPanel>
+                                    <WrapPanel Margin="0,0,0,8">
+                                        <CheckBox x:Name="ClaudeEnableOAuth" Content="启动时启用 OAuth 网关" Margin="0,0,14,0" IsChecked="True"/>
+                                        <CheckBox x:Name="ClaudeEnableTunnel" Content="启动时启用公网隧道" IsChecked="True"/>
+                                    </WrapPanel>
+                                    <Button Content="保存隧道配置" Click="ClaudeSaveTunnel_Click" IsEnabled="{Binding ClaudeCanStart}" Style="{StaticResource PrimaryButton}" HorizontalAlignment="Left" Margin="0,0,0,8"/>
+                                    <DockPanel IsEnabled="{Binding ClaudeCanStart}">
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                                            <Button Content="保存 Token" Click="ClaudeSaveCredential_Click"/>
+                                            <Button Content="清除 Token" Click="ClaudeClearCredential_Click"/>
+                                        </StackPanel>
+                                        <PasswordBox x:Name="ClaudeTunnelSecret" MinHeight="36" Padding="8,6"/>
+                                    </DockPanel>
                                 </StackPanel>
                             </Border>
                         </StackPanel>
@@ -824,7 +943,7 @@
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
                                         <Border Style="{StaticResource ScopeBadgeShared}">
-                                            <TextBlock Text="双端共享" Style="{StaticResource ScopeBadgeText}"/>
+                                            <TextBlock Text="三端共享" Style="{StaticResource ScopeBadgeText}"/>
                                         </Border>
                                         <TextBlock Text="首次使用引导" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
                                     </StackPanel>
@@ -1287,6 +1406,7 @@
                                 <ComboBoxItem Content="全部"/>
                                 <ComboBoxItem Content="ChatGPT"/>
                                 <ComboBoxItem Content="Gemini"/>
+                                <ComboBoxItem Content="Claude"/>
                                 <ComboBoxItem Content="本地开发"/>
                                 <ComboBoxItem Content="本地 stdio"/>
                             </ComboBox>

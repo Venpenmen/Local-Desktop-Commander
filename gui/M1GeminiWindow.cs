@@ -133,6 +133,7 @@ public partial class MainWindow
         if (ConfigScopeSelector?.SelectedItem is not ComboBoxItem item) return;
         var tag = item.Tag?.ToString() ?? "chatgpt";
         if (tag != "gemini") MaskGeminiOAuthSecret();
+        if (tag != "claude") MaskClaudeOAuthSecret();
         if (ChatGptConfigPanel is not null)
             ChatGptConfigPanel.Visibility = tag == "chatgpt" ? Visibility.Visible : Visibility.Collapsed;
         if (GeminiConfigPanel is not null)
