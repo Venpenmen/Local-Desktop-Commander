@@ -1,42 +1,42 @@
-# Local Desktop Commander v1.2.1 — Development build
-
-> For isolated testing only. Verify the commit and ZIP digest against the acceptance record. Latest links below refer to the public stable release, which differs from this build.
+# Local Desktop Commander v1.2.2 — Windows GUI Stable
 
 **English** · [简体中文](README.zh-CN.md)
 
-Local Desktop Commander (LDC) connects ChatGPT and Gemini to Windows file and terminal tools through MCP (Model Context Protocol). Read projects, edit files, run commands and tests from AI conversations, and inspect tool activity in the GUI. Tools execute on your computer; requested file contents and command results are returned to the AI client.
+Local Desktop Commander (LDC) connects **ChatGPT, Gemini, and Claude** to Windows file and terminal tools through MCP (Model Context Protocol). Read projects, edit files, run commands and tests from AI conversations, and inspect tool activity in the GUI. Tools execute on your computer; requested file contents and command results are returned to the AI client.
 
 ## Features
 
 - **File and terminal tools:** Files mode exposes 14 tools. Terminal adds seven command and process tools, for 21 in total.
-- **Independent permissions:** Restricted limits file tools to an authorized directory; Full allows access across local drives subject to Windows permissions.
-- **Two clients, one GUI:** Manage ChatGPT (OpenAI Secure MCP Tunnel) and Gemini Web MCP with independent roots, tool modes, credentials, proxies and runtime states. Standard MCP stdio remains available.
-- **Connectivity:** ChatGPT uses the official OpenAI tunnel. Gemini supports Cloudflare Named, ngrok, Cloudflare Quick and External HTTPS.
-- **Management and activity:** The WPF GUI provides lifecycle controls, configuration, diagnostics and a read-only redacted activity timeline or cards, without hidden model reasoning.
+- **Independent permissions and strict isolation:** Restricted limits file tools to an authorized directory; Full allows access across local drives subject to Windows permissions. Each provider keeps its own mutex, runtime directory, default port (Gemini `18767`, Claude `18770`), authorized root, tool mode, DPAPI credentials, and process tree.
+- **Three clients, one GUI (Connect & Settings):** The WPF GUI manages ChatGPT (OpenAI Secure MCP Tunnel), Gemini Web MCP, and Claude Remote MCP. The former Connection and Settings tabs are merged into a single **Connect & Settings** (`连接与设置`) view with top-level provider switching. Standard MCP stdio remains available.
+- **Controlled OAuth secret reveal and safe copy:** Gemini and Claude manual OAuth `Client ID / Client Secret` are read on demand locally inside WPF via DPAPI (never crossing PowerShell stdout or management JSON APIs). Masked by default, direct copy without revealing, 15s auto-remask, immediate clear on blur/tab switch/minimize/lock/reset, Windows Clipboard History & Cloud Sync exclusion flags, and 30s sequence-checked clearing.
+- **Connectivity:** ChatGPT uses the official OpenAI tunnel with the built-in `p6` auto relay. Gemini and Claude share the parameterized `remote-mcp` profile transport (Cloudflare Named, ngrok, Cloudflare Quick, and External HTTPS); controlled DCR and 5-minute local preapproval are enabled exclusively for Claude.
+- **M2 tri-client observability:** Read-only redacted timeline and cards that automatically aggregate ChatGPT, Gemini, and Claude observability directories, add a `Claude` filter, and surface **Actor / Category / Target / Delivery State** in the detail panel without hidden model reasoning.
 
 ## Quick start
 
-Download the [latest stable Windows x64 release](https://github.com/Venpenmen/Local-Desktop-Commander/releases/latest). You need Windows x64, [Node.js](https://nodejs.org/en/download/) 20 or newer (prefer a supported LTS), npm dependency access and an AI account eligible for custom MCP apps. The self-contained GUI requires no separate .NET runtime.
+Download the [latest stable Windows x64 release](https://github.com/Venpenmen/Local-Desktop-Commander/releases/latest). You need Windows x64, [Node.js](https://nodejs.org/en/download/) 20 or newer (prefer a supported LTS), npm dependency access, and an AI account eligible for custom MCP apps. The self-contained GUI requires no separate .NET runtime.
 
 | Client or requirement | What to prepare | Guide |
 | --- | --- | --- |
 | ChatGPT | OpenAI Tunnel ID and Runtime Key; no public domain | [ChatGPT setup](docs/setup-chatgpt.md) |
 | Gemini | Public HTTPS endpoint, tunnel credentials and OAuth | [Gemini setup](docs/setup-gemini.md) |
-| Fixed Gemini hostname | A domain manageable in Cloudflare | [Domains, DNS and subdomains](docs/setup-domain.md) |
+| Claude | Public HTTPS endpoint, Cloudflare Named tunnel, and 5-min preapproval / DCR | Configure under `Connect & Settings → Claude` in the GUI |
+| Fixed Gemini / Claude hostname | A domain manageable in Cloudflare | [Domains, DNS and subdomains](docs/setup-domain.md) |
 
-Choose 1 for ChatGPT, 2 for Gemini, or 3 for both. Gemini alone requires no OpenAI Tunnel ID. Run Setup again to add another channel.
+Setup options: `1` ChatGPT, `2` Gemini, `3` Claude, `4` ChatGPT + Gemini, `5` All three. Gemini-only and Claude-only require no OpenAI Tunnel ID. Run Setup again to add another provider.
 
-1. Follow the [quick-start guide](docs/quick-start.md) to prepare a workspace, verify the ZIP and extract it outside Git worktrees.
-2. Run `Setup-LDC-GUI.cmd`. Choose an authorized folder, enter the Tunnel ID and select a tool mode.
-3. Follow the client guide to configure credentials, start its channel and connect the app.
+1. Follow the [quick-start guide](docs/quick-start.md) to prepare a workspace, verify the ZIP, and extract it outside Git worktrees.
+2. Run `Setup-LDC-GUI.cmd`. Choose your providers, authorized folder, and tool mode.
+3. Follow the client guide to configure credentials, start its channel, and connect the app.
 4. Verify actual file operations. Run `Start-LDC-GUI.cmd` for daily use; closing the GUI leaves services running.
 
 Start with Files + Restricted. **Terminal commands run as the current Windows user, not within a file-root sandbox.** Enter secrets only in the local credential field; never send them to AI conversations or commit them.
 
 ## Migration and upgrades
 
-- **v1.0.0/v1.0.1:** Stop the old instance and run the new package's `Migrate-LDC-GUI.cmd`. The old installation and encrypted credential source are retained.
-- **v1.1.1 → v1.2.1:** Stop the target channels and GUI, verify and extract the new ZIP, then run `Upgrade-Existing-LDC-GUI.cmd` from the new package. Supply the old directory, original ZIP and trusted SHA-256. Run `Setup-LDC-GUI.cmd` once in the upgraded target to install locked Gemini dependencies, then start. Do not use the v1.1.1 updater for this transition.
+- **v1.0.0 / v1.0.1:** Stop the old instance and run the new package's `Migrate-LDC-GUI.cmd`. The old installation and encrypted credential source are retained.
+- **v1.1.1 / v1.2.0 / v1.2.1 → v1.2.2:** Stop the target channels and GUI, verify and extract the new ZIP, then run `Upgrade-Existing-LDC-GUI.cmd` from the **new package**. Supply the old directory, original ZIP, and trusted SHA-256. Existing Gemini settings and DPAPI OAuth credentials are preserved; run `Setup-LDC-GUI.cmd` in the upgraded target if adding Claude. Do not use the v1.1.1 updater for cross-version upgrades.
 - **Maintenance:** `LDC-Manager.cmd` is the fallback TUI; `Update-LDC-GUI.cmd` handles compatible offline updates. The application version is distinct from the built-in engine ID `p6`. GUI release checking is read-only.
 
 See [quick start](docs/quick-start.md) and the [technical installation guide](docs/b7-installation.md).
@@ -52,20 +52,16 @@ See [quick start](docs/quick-start.md) and the [technical installation guide](do
 | [Troubleshooting](docs/troubleshooting-user.md) | Installation, networks, discovery, authorization and upgrades |
 | [GUI usage (Chinese)](docs/gui-usage.md) | Controls and technical background |
 
+## Adaptive routing & proxies
+
+ChatGPT Auto starts one loopback relay (`management/relay.mjs`) with the bundled `p6` Tunnel — no Python needed. It checks the last eligible proxy, Windows system proxy, launch environment, and provider-specific local HTTP backups (up to 6 per provider, never shared), with optional direct fallback. Direct may still use a system VPN/TUN. Manual mode pins an endpoint, not an exit region. Gemini and Claude proxy settings apply on next Host start and do not alter Cloudflare or browser traffic.
+
 ## Known limitations
 
-Client eligibility depends on account and workspace. Network changes can disrupt HTTPS or tunnel connectivity. Gemini's optional HTTP proxy requires Node.js with `http.setGlobalProxyFromEnv`; update its address and restart Gemini after a port change. Cloudflare Quick hostnames change and do not support SSE. In-app updates, TUN/Fake-IP adaptation are planned in the [roadmap](ROADMAP.md), not delivered in v1.2.1.
+Client eligibility depends on account and workspace. Network changes can disrupt HTTPS or tunnel connectivity. Optional Gemini / Claude HTTP proxies require Node.js with `http.setGlobalProxyFromEnv`; update the address and restart the provider after a port change. Cloudflare Quick hostnames change and do not support SSE. Shared offline maintenance helper and EXE installer (v1.2.3) and in-app online updates (v1.2.4) are planned in the [roadmap](ROADMAP.md), not delivered in v1.2.2.
 
 ## Development and license
 
-See [release notes](docs/RELEASE-NOTES-v1.2.1.md), [tool catalog](docs/tools.md), [management API](docs/management-api.md), [transport contracts](docs/transport-extensions.md), [security](SECURITY.md) and [third-party notices](THIRD_PARTY_NOTICES.md). Build and test helpers are in `scripts/`.
+See [release notes](docs/RELEASE-NOTES-v1.2.2.md), [tool catalog](docs/tools.md), [management API](docs/management-api.md), [transport contracts](docs/transport-extensions.md), [security](SECURITY.md), and [third-party notices](THIRD_PARTY_NOTICES.md). Build and test helpers are in `scripts/`.
 
 LDC original code is MIT-licensed, copyright 2026 Venpenmen. Upstream and third-party notices are retained.
-
-## v1.2.1 isolated testing · adaptive routes
-
-Open Start-LDC-GUI.cmd and start the configured channel. ChatGPT Auto starts one loopback relay with the bundled p6 Tunnel. No Python is needed. The last eligible proxy, Windows settings, launch environment and provider-specific backups are checked in order. Direct fallback is configurable and may still use a system VPN. Manual pins an endpoint, not an exit region.
-
-Load each provider separately in Network. Enter up to six trusted, running local HTTP endpoints, one per line (e.g. localhost:8080 Japan). Labels do not verify geography. Gemini applies settings at next Host start and does not impose them on Cloudflare or browsers. Recheck the ChatGPT relay after a change. Existing connections are not moved. Check account eligibility on access restrictions.
-
-For an external beta relay, verify its process and address first. Back up settings, stop that installation's ChatGPT channel, save Auto and restart normally. Never add the old relay as its own backup. Leave unrelated manual settings unchanged. Use separate test credentials and roots.
