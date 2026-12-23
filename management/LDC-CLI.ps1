@@ -7,6 +7,7 @@ try {
     . (Join-Path $PSScriptRoot 'LDC-Protocol.ps1')
     Initialize-LdcRegistry
     $line = [Console]::ReadLine()
+    if ($line) { $line = $line.TrimStart([char]0xFEFF) }
     $request = if ($line -and $line.Length -le 32768) { $line | ConvertFrom-Json }
 } catch {
     $request = $null
