@@ -151,6 +151,8 @@ export function createGeminiOAuth({
         return lookup(registered,id)?.client;
       },
       async registerClient(client){
+        if(!allowDcr)
+          throw new InvalidClientMetadataError('Dynamic client registration is disabled for this profile');
         if(client.redirect_uris?.length!==1 || !allowedCallback.test(client.redirect_uris[0]) ||
             ![undefined,'none','client_secret_basic','client_secret_post'].includes(client.token_endpoint_auth_method))
           throw new InvalidClientMetadataError(
@@ -254,7 +256,8 @@ export function createGeminiOAuth({
   });
   app.get('/.well-known/oauth-authorization-server',(_req,res)=>res.json({
     issuer:issuer.href,authorization_endpoint:new URL('/authorize',issuer),
-    token_endpoint:new URL('/token',issuer),registration_endpoint:new URL('/register',issuer),
+    token_endpoint:new URL('/token',issuer),
+    ...(allowDcr?{registration_endpoint:new URL('/register',issuer)}:{}),
     revocation_endpoint:new URL('/revoke',issuer),
     response_types_supported:['code'],grant_types_supported:['authorization_code','refresh_token'],
     code_challenge_methods_supported:['S256'],

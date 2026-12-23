@@ -725,7 +725,11 @@
                                                     <Button x:Name="GeminiOAuthRevealBtn" Content="显示" Click="GeminiOAuthReveal_Click"/>
                                                     <Button Content="复制 Secret" Click="GeminiOAuthCopySecret_Click" Margin="0"/>
                                                 </StackPanel>
-                                                <TextBox x:Name="GeminiOAuthClientSecret" IsReadOnly="True" Text="••••••••••••••••••••••" FontFamily="Consolas" FontSize="12"/>
+                                                <Border CornerRadius="6" Padding="8,6" BorderThickness="1"
+                                                        BorderBrush="{DynamicResource Border}" Background="{DynamicResource SurfaceAlt}">
+                                                    <TextBlock x:Name="GeminiOAuthClientSecret" Text="••••••••••••••••••••••" FontFamily="Consolas" FontSize="12"
+                                                               Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                </Border>
                                             </DockPanel>
                                             <TextBlock x:Name="GeminiOAuthSecretHint" Text="显隐 15 秒后自动重新掩码；失焦、切页、最小化或锁屏立即隐藏。复制后约 30 秒且剪贴板未变时自动清除。" Style="{StaticResource Hint}"/>
                                         </StackPanel>
@@ -865,7 +869,11 @@
                                                     <Button x:Name="ClaudeOAuthRevealBtn" Content="显示" Click="ClaudeOAuthReveal_Click"/>
                                                     <Button Content="复制 Secret" Click="ClaudeOAuthCopySecret_Click" Margin="0"/>
                                                 </StackPanel>
-                                                <TextBox x:Name="ClaudeOAuthClientSecret" IsReadOnly="True" Text="••••••••••••••••••••••" FontFamily="Consolas" FontSize="12"/>
+                                                <Border CornerRadius="6" Padding="8,6" BorderThickness="1"
+                                                        BorderBrush="{DynamicResource Border}" Background="{DynamicResource SurfaceAlt}">
+                                                    <TextBlock x:Name="ClaudeOAuthClientSecret" Text="••••••••••••••••••••••" FontFamily="Consolas" FontSize="12"
+                                                               Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                                </Border>
                                             </DockPanel>
                                         </StackPanel>
                                     </Border>

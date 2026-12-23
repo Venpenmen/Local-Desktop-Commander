@@ -76,36 +76,70 @@ public partial class MainWindow
         if (!vm.CanStartAny) return;
         var needChat = vm.CanOperate && vm.CanStart;
         var needGemini = vm.GeminiCanStart;
-        var oauth = GeminiEnableOAuth?.IsChecked == true;
-        var tunnel = GeminiEnableTunnel?.IsChecked == true;
-        if (tunnel) oauth = true;
-        var access = vm.Get("gemini", "fileAccess", "target", "accessMode");
-        var mode = vm.Get("gemini", "fileAccess", "target", "toolMode");
-        var elevated = access == "full" || mode == "terminal";
+        var needClaude = vm.ClaudeCanStart;
+        var geminiOauth = GeminiEnableOAuth?.IsChecked == true;
+        var geminiTunnel = GeminiEnableTunnel?.IsChecked == true;
+        if (geminiTunnel) geminiOauth = true;
+        var geminiAccess = vm.Get("gemini", "fileAccess", "target", "accessMode");
+        var geminiMode = vm.Get("gemini", "fileAccess", "target", "toolMode");
+        var geminiElevated = geminiAccess == "full" || geminiMode == "terminal";
+
+        var claudeOauth = ClaudeEnableOAuth?.IsChecked == true;
+        var claudeTunnel = ClaudeEnableTunnel?.IsChecked == true;
+        if (claudeTunnel) claudeOauth = true;
+        var claudeAccess = vm.Get("claude", "fileAccess", "target", "accessMode");
+        var claudeMode = vm.Get("claude", "fileAccess", "target", "toolMode");
+        var claudeElevated = claudeAccess == "full" || claudeMode == "terminal";
 
         var targets = new List<string>();
         if (needChat) targets.Add("ChatGPT (OpenAI)");
-        if (needGemini) targets.Add($"Gemini（OAuth={(oauth ? "开" : "关")}，公网隧道={(tunnel ? "开" : "关")}）");
+        if (needGemini) targets.Add($"Gemini（OAuth={(geminiOauth ? "开" : "关")}，公网隧道={(geminiTunnel ? "开" : "关")}）");
+        if (needClaude) targets.Add($"Claude（OAuth={(claudeOauth ? "开" : "关")}，公网隧道={(claudeTunnel ? "开" : "关")}）");
         var prompt = "确认一键启动以下未运行通道？\n- " + string.Join("\n- ", targets);
-        if (needGemini && elevated)
-            prompt += "\n\n注意：Gemini 目标包含 Full 或完整终端模式（拥有当前 Windows 用户权限，非 OS 沙箱）。";
+        if ((needGemini && geminiElevated) || (needClaude && claudeElevated))
+            prompt += "\n\n注意：目标包含 Full 或完整终端模式（拥有当前 Windows 用户权限，非 OS 沙箱）。";
         if (!Confirm(prompt)) return;
 
         await Run(async () =>
         {
+            var failures = new List<string>();
             if (needChat)
-                await Mutate("start", new { confirmed = true });
+            {
+                try { await Mutate("start", new { confirmed = true }); }
+                catch (Exception ex) { failures.Add("ChatGPT: " + ex.Message); }
+            }
             if (needGemini)
             {
-                await client.RequestAsync("gemini.start", new
+                try
                 {
-                    confirmed = true,
-                    oauth,
-                    tunnel,
-                    riskAcknowledged = elevated,
-                    startupTimeoutSeconds = 60
-                }, GeminiStartTimeout);
+                    await client.RequestAsync("gemini.start", new
+                    {
+                        confirmed = true,
+                        oauth = geminiOauth,
+                        tunnel = geminiTunnel,
+                        riskAcknowledged = geminiElevated,
+                        startupTimeoutSeconds = 60
+                    }, GeminiStartTimeout);
+                }
+                catch (Exception ex) { failures.Add("Gemini: " + ex.Message); }
             }
+            if (needClaude)
+            {
+                try
+                {
+                    await client.RequestAsync("claude.start", new
+                    {
+                        confirmed = true,
+                        oauth = claudeOauth,
+                        tunnel = claudeTunnel,
+                        riskAcknowledged = claudeElevated,
+                        startupTimeoutSeconds = 60
+                    }, GeminiStartTimeout);
+                }
+                catch (Exception ex) { failures.Add("Claude: " + ex.Message); }
+            }
+            if (failures.Count > 0)
+                throw new InvalidOperationException("部分通道启动失败：" + string.Join("；", failures));
         });
     }
 
@@ -114,17 +148,33 @@ public partial class MainWindow
         if (!vm.CanStopAny) return;
         var needChat = vm.CanOperate && vm.CanStop;
         var needGemini = vm.GeminiCanStop;
+        var needClaude = vm.ClaudeCanStop;
         var targets = new List<string>();
         if (needChat) targets.Add("ChatGPT (OpenAI)");
         if (needGemini) targets.Add("Gemini");
+        if (needClaude) targets.Add("Claude");
         if (!Confirm("确认停止以下正在运行的通道？\n- " + string.Join("\n- ", targets))) return;
 
         await Run(async () =>
         {
+            var failures = new List<string>();
+            if (needClaude)
+            {
+                try { await client.RequestAsync("claude.stop", new { confirmed = true }); }
+                catch (Exception ex) { failures.Add("Claude: " + ex.Message); }
+            }
             if (needGemini)
-                await client.RequestAsync("gemini.stop", new { confirmed = true });
+            {
+                try { await client.RequestAsync("gemini.stop", new { confirmed = true }); }
+                catch (Exception ex) { failures.Add("Gemini: " + ex.Message); }
+            }
             if (needChat)
-                await Mutate("stop", new { confirmed = true });
+            {
+                try { await Mutate("stop", new { confirmed = true }); }
+                catch (Exception ex) { failures.Add("ChatGPT: " + ex.Message); }
+            }
+            if (failures.Count > 0)
+                throw new InvalidOperationException("部分通道未能停止，请核对实际状态：" + string.Join("；", failures));
         });
     }
 

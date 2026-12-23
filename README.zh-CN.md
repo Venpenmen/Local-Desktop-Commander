@@ -1,4 +1,4 @@
-# Local Desktop Commander v1.2.2 — Windows GUI 三端稳定版
+# Local Desktop Commander v1.2.3 — Windows GUI 三端稳定版
 
 [English](README.md) · **简体中文**
 
@@ -36,7 +36,7 @@ Setup 选择：`1` 仅 ChatGPT、`2` 仅 Gemini、`3` 仅 Claude、`4` ChatGPT +
 ## 迁移与升级
 
 - **v1.0.0 / v1.0.1：** 停止旧实例，使用新包的 `Migrate-LDC-GUI.cmd` 迁移；旧安装及加密凭据源保留。
-- **v1.1.1 / v1.2.0 / v1.2.1 → v1.2.2：** 停止目标通道与 GUI，校验并解压新 ZIP，从**新包**运行 `Upgrade-Existing-LDC-GUI.cmd`，输入旧安装路径、原 ZIP 和可信 SHA-256。升级保留既有 Gemini 配置与 DPAPI OAuth 授权；如需增配 Claude，在目标目录运行一次 `Setup-LDC-GUI.cmd` 即可。不要使用 v1.1.1 自带的更新器跨版本升级。
+- **v1.1.1 / v1.2.0 / v1.2.1 / v1.2.2 → v1.2.3：** 停止目标通道与 GUI，校验并解压新 ZIP，从**新包**运行 `Upgrade-Existing-LDC-GUI.cmd`，输入旧安装路径、原 ZIP 和可信 SHA-256。升级保留既有 Gemini 配置与 DPAPI OAuth 授权；如需增配 Claude，在目标目录运行一次 `Setup-LDC-GUI.cmd` 即可。不要使用 v1.1.1 自带的更新器跨版本升级。
 - **维护：** `LDC-Manager.cmd` 是备用 TUI；`Update-LDC-GUI.cmd` 用于兼容的离线更新。软件发行版本与内置引擎注册 ID `p6` 不同，GUI 发行检查目前仅查询信息。
 
 完整步骤见 [快速入门](docs/quick-start.zh-CN.md) 和 [安装迁移技术指南](docs/b7-installation.md)。
@@ -58,10 +58,10 @@ ChatGPT 自动模式随内置 `p6` Tunnel 启动一个本机中继（`management
 
 ## 已知限制
 
-平台接入权限因账户和工作空间而异。网络变化可能导致 HTTPS 或公网隧道故障。Gemini / Claude 独立 HTTP 代理要求 Node.js 支持 `http.setGlobalProxyFromEnv`；端口变化需手动更新并重启对应端。Cloudflare Quick 域名会变化且不支持 SSE。共用离线维护助手与图形化 EXE 安装器（v1.2.3）、应用内受控在线升级（v1.2.4）见 [路线图](ROADMAP.md)，尚未在 v1.2.2 实现。
+平台接入权限因账户和工作空间而异。网络变化可能导致 HTTPS 或公网隧道故障。Gemini / Claude 独立 HTTP 代理要求 Node.js 支持 `http.setGlobalProxyFromEnv`；端口变化需手动更新并重启对应端。Cloudflare Quick 域名会变化且不支持 SSE。共用离线维护助手与图形化 EXE 安装器（v1.2.4）、应用内受控在线升级（v1.2.5）见 [路线图](ROADMAP.md)，尚未在 v1.2.3 实现。
 
 ## 开发与许可证
 
-参见 [发行说明](docs/RELEASE-NOTES-v1.2.2.md)、[工具清单](docs/tools.md)、[管理 API](docs/management-api.md)、[传输契约](docs/transport-extensions.md)、[安全说明](SECURITY.md)及[第三方声明](THIRD_PARTY_NOTICES.md)。构建与测试脚本位于 `scripts/`。
+参见 [发行说明](docs/RELEASE-NOTES-v1.2.3.md)、[工具清单](docs/tools.md)、[管理 API](docs/management-api.md)、[传输契约](docs/transport-extensions.md)、[安全说明](SECURITY.md)及[第三方声明](THIRD_PARTY_NOTICES.md)。构建与测试脚本位于 `scripts/`。
 
 LDC 原创代码采用 MIT 许可证，版权归 Venpenmen 所有。保留上游及第三方许可声明。

@@ -11,7 +11,7 @@
     "versions":  [
                      {
                          "id":  "p6",
-                         "label":  "Local DC v1.2.2",
+                         "label":  "Local DC v1.2.3",
                          "status":  "Windows GUI 三端版",
                          "directory":  "engine",
                          "launcher":  "LocalDC.ps1",

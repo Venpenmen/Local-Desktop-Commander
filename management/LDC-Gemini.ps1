@@ -540,6 +540,14 @@ function Invoke-LdcGeminiOperation {
             return (Invoke-LdcGeminiLocked {
                 $obs = Get-LdcGeminiObservation
                 if ($obs.State -ne 'stopped') { throw 'ACCESS_BUSY' }
+                $reqIssuer = if ($Arguments -and $Arguments.config -and $Arguments.config.issuer) { [string]$Arguments.config.issuer } else { '' }
+                if ($reqIssuer) {
+                    $cTunPath = Join-Path $script:DataDir ('claude\claude-' + $script:Instance.id + '\tunnel-config.json')
+                    $cTun = Read-LdcJson $cTunPath
+                    if ($cTun -and $cTun.issuer -and ([string]$cTun.issuer).TrimEnd('/') -ieq $reqIssuer.TrimEnd('/')) {
+                        throw 'DUPLICATE_PUBLIC_ISSUER'
+                    }
+                }
                 Invoke-LdcGeminiAdmin 'tunnel.provider.set' $Arguments
             })
         }

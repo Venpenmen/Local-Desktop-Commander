@@ -1,4 +1,4 @@
-# Local Desktop Commander v1.2.2 — Windows GUI Stable
+# Local Desktop Commander v1.2.3 — Windows GUI Stable
 
 **English** · [简体中文](README.zh-CN.md)
 
@@ -36,7 +36,7 @@ Start with Files + Restricted. **Terminal commands run as the current Windows us
 ## Migration and upgrades
 
 - **v1.0.0 / v1.0.1:** Stop the old instance and run the new package's `Migrate-LDC-GUI.cmd`. The old installation and encrypted credential source are retained.
-- **v1.1.1 / v1.2.0 / v1.2.1 → v1.2.2:** Stop the target channels and GUI, verify and extract the new ZIP, then run `Upgrade-Existing-LDC-GUI.cmd` from the **new package**. Supply the old directory, original ZIP, and trusted SHA-256. Existing Gemini settings and DPAPI OAuth credentials are preserved; run `Setup-LDC-GUI.cmd` in the upgraded target if adding Claude. Do not use the v1.1.1 updater for cross-version upgrades.
+- **v1.1.1 / v1.2.0 / v1.2.1 / v1.2.2 → v1.2.3:** Stop the target channels and GUI, verify and extract the new ZIP, then run `Upgrade-Existing-LDC-GUI.cmd` from the **new package**. Supply the old directory, original ZIP, and trusted SHA-256. Existing Gemini settings and DPAPI OAuth credentials are preserved; run `Setup-LDC-GUI.cmd` in the upgraded target if adding Claude. Do not use the v1.1.1 updater for cross-version upgrades.
 - **Maintenance:** `LDC-Manager.cmd` is the fallback TUI; `Update-LDC-GUI.cmd` handles compatible offline updates. The application version is distinct from the built-in engine ID `p6`. GUI release checking is read-only.
 
 See [quick start](docs/quick-start.md) and the [technical installation guide](docs/b7-installation.md).
@@ -58,10 +58,10 @@ ChatGPT Auto starts one loopback relay (`management/relay.mjs`) with the bundled
 
 ## Known limitations
 
-Client eligibility depends on account and workspace. Network changes can disrupt HTTPS or tunnel connectivity. Optional Gemini / Claude HTTP proxies require Node.js with `http.setGlobalProxyFromEnv`; update the address and restart the provider after a port change. Cloudflare Quick hostnames change and do not support SSE. Shared offline maintenance helper and EXE installer (v1.2.3) and in-app online updates (v1.2.4) are planned in the [roadmap](ROADMAP.md), not delivered in v1.2.2.
+Client eligibility depends on account and workspace. Network changes can disrupt HTTPS or tunnel connectivity. Optional Gemini / Claude HTTP proxies require Node.js with `http.setGlobalProxyFromEnv`; update the address and restart the provider after a port change. Cloudflare Quick hostnames change and do not support SSE. Shared offline maintenance helper and EXE installer (v1.2.4) and in-app online updates (v1.2.5) are planned in the [roadmap](ROADMAP.md), not delivered in v1.2.3.
 
 ## Development and license
 
-See [release notes](docs/RELEASE-NOTES-v1.2.2.md), [tool catalog](docs/tools.md), [management API](docs/management-api.md), [transport contracts](docs/transport-extensions.md), [security](SECURITY.md), and [third-party notices](THIRD_PARTY_NOTICES.md). Build and test helpers are in `scripts/`.
+See [release notes](docs/RELEASE-NOTES-v1.2.3.md), [tool catalog](docs/tools.md), [management API](docs/management-api.md), [transport contracts](docs/transport-extensions.md), [security](SECURITY.md), and [third-party notices](THIRD_PARTY_NOTICES.md). Build and test helpers are in `scripts/`.
 
 LDC original code is MIT-licensed, copyright 2026 Venpenmen. Upstream and third-party notices are retained.

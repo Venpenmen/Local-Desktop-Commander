@@ -246,7 +246,7 @@ function Get-LdcClaudeObservation {
 function Get-LdcClaudeSnapshot {
     $snap=Read-LdcClaudeSnapshot
     $snap.observedUtc=[datetime]::UtcNow.ToString('o')
-    $snap.initialized=(Test-Path -LiteralPath (Join-Path $script:Project 'management/gemini.initialized')) -or (Test-Path -LiteralPath (Join-Path $script:ClaudePackageDir 'node_modules/@modelcontextprotocol/sdk/package.json'))
+    $snap.initialized=(Test-Path -LiteralPath (Join-Path $script:Project 'management/claude.initialized')) -or (Test-Path -LiteralPath (Join-Path $script:ClaudeRuntimeDir ($script:ClaudeInstanceId + '/target.json')))
     $snap.dependenciesPresent=Test-Path -LiteralPath (Join-Path $script:ClaudePackageDir 'node_modules/@modelcontextprotocol/sdk/package.json')
     $snap.configured=[bool]$snap.connection.targetIssuer
     if($snap.state -eq 'running'){
@@ -404,7 +404,7 @@ function Start-LdcClaudeCore {
         do {
             if ($proc.HasExited) {
                 $exitCode = [int]$proc.ExitCode
-                Write-LdcEvent 'gemini-start-failed' 'claude' ([string]$cfg.target.toolMode) $proc.Id $exitCode
+                Write-LdcEvent 'claude-start-failed' 'claude' ([string]$cfg.target.toolMode) $proc.Id $exitCode
                 $errCode = 'OPERATION_FAILED'
                 if (Test-Path -LiteralPath $stderrFile -PathType Leaf) {
                     $firstLine = ([IO.File]::ReadAllText($stderrFile) -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 1)
@@ -422,7 +422,7 @@ function Start-LdcClaudeCore {
                     source=$(if($proxySettings.source){$proxySettings.source}else{$proxySettings.mode})
                     lastSuccess=$proxySettings.verifiedUtc
                 }
-                Write-LdcEvent 'gemini-started' 'claude' ([string]$cfg.target.toolMode) $proc.Id 0
+                Write-LdcEvent 'claude-started' 'claude' ([string]$cfg.target.toolMode) $proc.Id 0
                 return (Get-LdcClaudeSnapshot)
             }
             Start-Sleep -Milliseconds 250
@@ -435,7 +435,7 @@ function Start-LdcClaudeCore {
                 & (Join-Path $env:SystemRoot 'System32\taskkill.exe') /PID $proc.Id /T /F | Out-Null
                 $reclaimed = $proc.WaitForExit(6000)
                 if (!$reclaimed) {
-                    Write-LdcEvent 'gemini-start-timeout-unreclaimed' 'claude' ([string]$cfg.target.toolMode) $proc.Id 1
+                    Write-LdcEvent 'claude-start-timeout-unreclaimed' 'claude' ([string]$cfg.target.toolMode) $proc.Id 1
                 }
             }
         }
@@ -443,7 +443,7 @@ function Start-LdcClaudeCore {
         if ($after.State -eq 'stopped' -and $after.Reason -eq 'stale-host-file') {
             Clear-LdcClaudeStaleHostFiles
         }
-        Write-LdcEvent 'gemini-start-timeout' 'claude' ([string]$cfg.target.toolMode) $proc.Id 1
+        Write-LdcEvent 'claude-start-timeout' 'claude' ([string]$cfg.target.toolMode) $proc.Id 1
         throw 'CLAUDE_START_TIMEOUT'
     } finally {
         $proc.Dispose()
@@ -477,7 +477,7 @@ function Stop-LdcClaudeCore {
         }
         # Process handle confirmed exited; clean any remaining host metadata files immediately.
         Clear-LdcClaudeStaleHostFiles
-        Write-LdcEvent 'gemini-stopped' 'claude' 'files' $obs.Pid 0
+        Write-LdcEvent 'claude-stopped' 'claude' 'files' $obs.Pid 0
         return (Get-LdcClaudeSnapshot)
     } finally {
         $owned.Dispose()
@@ -543,6 +543,14 @@ function Invoke-LdcClaudeOperation {
             return (Invoke-LdcClaudeLocked {
                 $obs = Get-LdcClaudeObservation
                 if ($obs.State -ne 'stopped') { throw 'ACCESS_BUSY' }
+                $reqIssuer = if ($Arguments -and $Arguments.config -and $Arguments.config.issuer) { [string]$Arguments.config.issuer } else { '' }
+                if ($reqIssuer) {
+                    $gTunPath = Join-Path $script:DataDir ('gemini\gemini-' + $script:Instance.id + '\tunnel-config.json')
+                    $gTun = Read-LdcJson $gTunPath
+                    if ($gTun -and $gTun.issuer -and ([string]$gTun.issuer).TrimEnd('/') -ieq $reqIssuer.TrimEnd('/')) {
+                        throw 'DUPLICATE_PUBLIC_ISSUER'
+                    }
+                }
                 Invoke-LdcClaudeAdmin 'tunnel.provider.set' $Arguments
             })
         }

@@ -95,6 +95,16 @@ public partial class MainWindow : Window
             SystemEvents.SessionSwitch -= sessionSwitch;
             MaskGeminiOAuthSecret();
             MaskClaudeOAuthSecret();
+            if (geminiSecretClipboardSeq != 0)
+            {
+                try { LocalSecretReader.ClearClipboardIfUnchanged(geminiSecretClipboardSeq); } catch { }
+                geminiSecretClipboardSeq = 0;
+            }
+            if (claudeSecretClipboardSeq != 0)
+            {
+                try { LocalSecretReader.ClearClipboardIfUnchanged(claudeSecretClipboardSeq); } catch { }
+                claudeSecretClipboardSeq = 0;
+            }
             geminiClipboardClearTimer?.Stop();
             claudeClipboardClearTimer?.Stop();
             StopRecovery();

@@ -167,11 +167,11 @@ try{
   }
   $dirs=@('engine/upstream')
   $preserve=@{}
-  foreach($file in 'engine/allowed-root.txt','engine/profile.local.yaml','engine/access-mode.txt','management/gemini.initialized','management/runtime/selection.json'){
+  foreach($file in 'engine/allowed-root.txt','engine/profile.local.yaml','engine/access-mode.txt','management/gemini.initialized','management/claude.initialized','management/runtime/selection.json'){
    $private=Resolve-Relative $target $file
    if([IO.File]::Exists($private)){$preserve[$file]=Sha $private}
   }
-  if((Test-Path -LiteralPath (Join-Path $target 'management/gemini.initialized')) -or (Test-Path -LiteralPath (Join-Path $target 'transports/gemini/node_modules'))){$dirs+='transports/gemini'}
+  if((Test-Path -LiteralPath (Join-Path $target 'management/gemini.initialized')) -or (Test-Path -LiteralPath (Join-Path $target 'management/claude.initialized')) -or (Test-Path -LiteralPath (Join-Path $target 'transports/gemini/node_modules'))){$dirs+='transports/gemini'}
   foreach($d in $dirs){Install-LdcModules (Resolve-Relative $stage $d)}
   Save-Phase 'STAGED'
   if($releaseVersion){
@@ -184,7 +184,7 @@ try{
     throw 'UNSUPPORTED_VERSION_REGISTRY'
    }
    $p6[0].label='Local DC v'+$releaseVersion
-   $p6[0].status='Windows GUI 双端版'
+   $p6[0].status='Windows GUI 三端版'
    $tmp=Resolve-Relative $stage $rel
    [IO.File]::WriteAllText($tmp,($settings|ConvertTo-Json -Depth 20),[Text.UTF8Encoding]::new($false))
    $entries+=[pscustomobject]@{entry=$null;rel=$rel;sha256=(Sha $tmp)}

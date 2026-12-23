@@ -48,7 +48,7 @@ public static class LocalSecretReader
             if (!Directory.Exists(credDir) || !File.Exists(filePath))
                 return new(false, null, "OAUTH_STATE_MISSING");
 
-            if (HasReparsePoint(runtimeDir) || HasReparsePoint(credDir) || HasReparsePoint(filePath))
+            if (HasReparsePointChain(fullRoot, filePath))
                 return new(false, null, "UNSAFE_REPARSE_POINT");
 
             var info = new FileInfo(filePath);
@@ -113,23 +113,60 @@ public static class LocalSecretReader
         data.SetData(ExcludeMonitorFormat, new MemoryStream(BitConverter.GetBytes(1)));
         data.SetData(CanIncludeHistoryFormat, new MemoryStream(BitConverter.GetBytes(0)));
         data.SetData(CanUploadCloudFormat, new MemoryStream(BitConverter.GetBytes(0)));
-        Clipboard.SetDataObject(data, copy: true);
-        sequenceNumber = GetClipboardSequenceNumber();
-        return true;
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            try
+            {
+                Clipboard.SetDataObject(data, copy: true);
+                sequenceNumber = GetClipboardSequenceNumber();
+                return true;
+            }
+            catch (COMException) when (attempt < 2)
+            {
+                Thread.Sleep(25);
+            }
+        }
+        return false;
     }
 
     public static bool ClearClipboardIfUnchanged(uint expectedSequenceNumber)
     {
         if (expectedSequenceNumber == 0) return false;
         if (GetClipboardSequenceNumber() != expectedSequenceNumber) return false;
-        Clipboard.Clear();
-        return true;
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            try
+            {
+                if (GetClipboardSequenceNumber() != expectedSequenceNumber) return false;
+                Clipboard.Clear();
+                return true;
+            }
+            catch (COMException) when (attempt < 2)
+            {
+                Thread.Sleep(25);
+            }
+        }
+        return false;
     }
 
-    private static bool HasReparsePoint(string path)
+    private static bool HasReparsePointChain(string rootPath, string leafPath)
     {
-        var attr = File.GetAttributes(path);
-        return (attr & FileAttributes.ReparsePoint) != 0;
+        var rootFull = Path.GetFullPath(rootPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        var cursor = Path.GetFullPath(leafPath);
+        while (!string.IsNullOrEmpty(cursor))
+        {
+            var attr = File.GetAttributes(cursor);
+            if ((attr & FileAttributes.ReparsePoint) != 0)
+                return true;
+            if (string.Equals(cursor.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+                    rootFull, StringComparison.OrdinalIgnoreCase))
+                break;
+            var parent = Path.GetDirectoryName(cursor);
+            if (string.IsNullOrEmpty(parent) || string.Equals(parent, cursor, StringComparison.OrdinalIgnoreCase))
+                break;
+            cursor = parent;
+        }
+        return false;
     }
 
     private static byte[] UnprotectCurrentUser(byte[] protectedBytes)
@@ -162,7 +199,14 @@ public static class LocalSecretReader
                 Marshal.FreeHGlobal(inBlob.pbData);
             }
             if (outBlob.pbData != IntPtr.Zero)
+            {
+                if (outBlob.cbData > 0)
+                {
+                    var outZeros = new byte[outBlob.cbData];
+                    Marshal.Copy(outZeros, 0, outBlob.pbData, outZeros.Length);
+                }
                 LocalFree(outBlob.pbData);
+            }
         }
     }
 

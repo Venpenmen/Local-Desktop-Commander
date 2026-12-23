@@ -1,5 +1,12 @@
 # 更新记录
 
+## v1.2.3 — 三端修补与安全加固版（2026-12-23）
+
+- **P0 修复**：「一键启动全部 / 全部停止」纳入 Claude（`claude.start` / `claude.stop`），确认框列出三端目标并逐端 `try/catch` 隔离失败。
+- **P1 修复**：修正 `LDC-Claude.ps1` 初始化标记（不再误读 `gemini.initialized`）与 `claude-*` 事件名；Gemini / Claude 隧道配置新增同公网 `issuer` 冲突拦截（`DUPLICATE_PUBLIC_ISSUER`）；`LDC-Verify.ps1` 补齐 `claude.state` 校验；`Update-LDC-GUI.ps1` 补齐 `claude.initialized` 保护与 Claude-only 依赖修复并更新状态文案为「三端版」。
+- **P1 安全加固**：OAuth `Client Secret` 改用不可选中的 `TextBlock` 防止 `Ctrl+C` 绕过剪贴板保护；关窗前按剪贴板序列号先清一次未变更凭据；`LocalSecretReader.cs` 补齐祖先目录重解析检查、`LocalFree` 前显式清零及剪贴板有限重试。
+- **P1 修复**：`transports/gemini/oauth.mjs` 在 `allowDcr=false` 时拒绝 `registerClient()` 并在元数据隐藏 `registration_endpoint`。
+
 ## v1.2.2 — 三端统一与易用性稳定版（2026-12-23）
 
 - **Claude Remote MCP 正式支持**：通过共享 `transports/remote-mcp/profiles/{gemini,claude}.mjs` 参数化复用传输层，保持三端运行期独立隔离（独立互斥锁、运行目录、默认端口 `18770`、授权根、DPAPI 凭据与进程树）；新增 `management/LDC-Claude.ps1` 并接入 `LDC-Core/Protocol/Routes` 及 GUI 三端面板，默认冷启动超时调整为 45 秒。

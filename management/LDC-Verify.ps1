@@ -17,7 +17,7 @@ function Test-LdcManagementReply($text,$exitCode,$requestId,$expectedKey){
  if(!$fields['instance'] -or $response.instance -cne $expectedKey){return 'INSTANCE_MISMATCH'}
  try{
   if($response.result.instance.key -cne $expectedKey){return 'INSTANCE_MISMATCH'}
-  if($response.result.actual.state -ne 'stopped' -or $response.result.gemini.state -ne 'stopped'){return 'UNEXPECTED_RUNTIME_STATE'}
+  if($response.result.actual.state -ne 'stopped' -or $response.result.gemini.state -ne 'stopped' -or ($response.result.PSObject.Properties['claude'] -and $response.result.claude -and $response.result.claude.state -ne 'stopped')){return 'UNEXPECTED_RUNTIME_STATE'}
  }catch{return 'INVALID_STATE'}
  return 'PASS'
 }
