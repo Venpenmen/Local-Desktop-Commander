@@ -62,8 +62,21 @@ public partial class MainWindow : Window
             catch { /* logs are a secondary diagnostic, not a startup dependency */ }
         };
         InitializeRecovery();
+        Deactivated += (_, _) => MaskGeminiOAuthSecret();
+        SessionSwitchEventHandler sessionSwitch = (_, e) =>
+        {
+            if (e.Reason == SessionSwitchReason.SessionLock)
+                Dispatcher.BeginInvoke(MaskGeminiOAuthSecret);
+        };
+        SystemEvents.SessionSwitch += sessionSwitch;
+        Pages.SelectionChanged += (_, e) =>
+        {
+            if (ReferenceEquals(e.Source, Pages) && Pages.SelectedIndex != 1)
+                MaskGeminiOAuthSecret();
+        };
         StateChanged += async (_,_) =>
         {
+            if (WindowState == WindowState.Minimized) MaskGeminiOAuthSecret();
             timer.Interval = TimeSpan.FromSeconds(WindowState == WindowState.Minimized ? 30 : 3);
             if (WindowState != WindowState.Minimized && !closing && !vm.Busy) await Refresh(false);
         };
@@ -75,7 +88,16 @@ public partial class MainWindow : Window
             if (Pages.SelectedIndex == 3 && logCenter.Follow) await FetchLogsAsync();
             if (Pages.SelectedIndex == 4) await RefreshVersions(false);
         };
-        Closed += (_, _) => { closing = true; StopRecovery(); timer.Stop(); packageCheckCancel?.Cancel(); };
+        Closed += (_, _) =>
+        {
+            closing = true;
+            SystemEvents.SessionSwitch -= sessionSwitch;
+            MaskGeminiOAuthSecret();
+            geminiClipboardClearTimer?.Stop();
+            StopRecovery();
+            timer.Stop();
+            packageCheckCancel?.Cancel();
+        };
     }
 
     private void ThemeSelector_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)

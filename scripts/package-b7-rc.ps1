@@ -8,8 +8,9 @@ if($StableRelease){
     if(@(& git -C $project status --porcelain).Count -gt 0 -or $LASTEXITCODE -ne 0){throw 'STABLE_RELEASE_REQUIRES_CLEAN_SOURCE'}
 }
 if(!$OutputDirectory){$OutputDirectory=Join-Path $project 'dist/v1.2.1'}
-$stage=Join-Path $OutputDirectory $CandidateId
-$zip=Join-Path $OutputDirectory ($CandidateId+'.zip')
+$OutputDirectory=[IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)).TrimEnd('\','/')
+$stage=[IO.Path]::GetFullPath((Join-Path $OutputDirectory $CandidateId)).TrimEnd('\','/')
+$zip=[IO.Path]::GetFullPath((Join-Path $OutputDirectory ($CandidateId+'.zip')))
 if((Test-Path -LiteralPath $stage) -or (Test-Path -LiteralPath $zip)){
     throw 'REFUSE_OVERWRITE_B7_CANDIDATE'
 }
@@ -108,8 +109,13 @@ foreach($file in $all){
     if($file.Attributes -band [IO.FileAttributes]::ReparsePoint){throw ('REPARSE_IN_PACKAGE: '+$file.FullName)}
     if($file.Name -match '(?i)(\.dpapi$|\.env$|^token\.json$|^credentials\.json$)'){throw 'SENSITIVE_FILE_NAME'}
 }
+$stagePrefix=$stage+[IO.Path]::DirectorySeparatorChar
 $listing=foreach($file in $all){
-    (Get-FileHash -LiteralPath $file.FullName).Hash.ToLowerInvariant()+'  '+$file.FullName.Substring($stage.Length+1).Replace('\','/')
+    $full=[IO.Path]::GetFullPath($file.FullName)
+    if(!$full.StartsWith($stagePrefix,[StringComparison]::OrdinalIgnoreCase)){
+        throw ('OUT_OF_STAGE_FILE: '+$full)
+    }
+    (Get-FileHash -LiteralPath $full).Hash.ToLowerInvariant()+'  '+$full.Substring($stagePrefix.Length).Replace('\','/')
 }
 [IO.File]::WriteAllLines((Join-Path $OutputDirectory ($CandidateId+'-FILES.sha256')),[string[]]$listing,[Text.UTF8Encoding]::new($false))
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath $zip -CompressionLevel Optimal

@@ -128,26 +128,19 @@ public partial class MainWindow
         });
     }
 
-    private void ConnectionScope_Changed(object sender, SelectionChangedEventArgs e)
+    private void ConfigScope_Changed(object sender, SelectionChangedEventArgs e)
     {
-        if (ConnectionScopeSelector?.SelectedItem is not ComboBoxItem item) return;
-        var tag = item.Tag?.ToString() ?? "all";
-        if (ChatGptConnectionSection is not null)
-            ChatGptConnectionSection.Visibility = tag is "all" or "chatgpt" ? Visibility.Visible : Visibility.Collapsed;
-        if (GeminiConnectionSection is not null)
-            GeminiConnectionSection.Visibility = tag is "all" or "gemini" ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void SettingsScope_Changed(object sender, SelectionChangedEventArgs e)
-    {
-        if (SettingsScopeSelector?.SelectedItem is not ComboBoxItem item) return;
-        var tag = item.Tag?.ToString() ?? "all";
-        if (ChatGptSettingsSection is not null)
-            ChatGptSettingsSection.Visibility = tag is "all" or "chatgpt" ? Visibility.Visible : Visibility.Collapsed;
-        if (GeminiSettingsSection is not null)
-            GeminiSettingsSection.Visibility = tag is "all" or "gemini" ? Visibility.Visible : Visibility.Collapsed;
-        if (SharedSettingsSection is not null)
-            SharedSettingsSection.Visibility = tag is "all" or "shared" ? Visibility.Visible : Visibility.Collapsed;
+        if (ConfigScopeSelector?.SelectedItem is not ComboBoxItem item) return;
+        var tag = item.Tag?.ToString() ?? "chatgpt";
+        if (tag != "gemini") MaskGeminiOAuthSecret();
+        if (ChatGptConfigPanel is not null)
+            ChatGptConfigPanel.Visibility = tag == "chatgpt" ? Visibility.Visible : Visibility.Collapsed;
+        if (GeminiConfigPanel is not null)
+            GeminiConfigPanel.Visibility = tag == "gemini" ? Visibility.Visible : Visibility.Collapsed;
+        if (ClaudeConfigPanel is not null)
+            ClaudeConfigPanel.Visibility = tag == "claude" ? Visibility.Visible : Visibility.Collapsed;
+        if (SharedConfigPanel is not null)
+            SharedConfigPanel.Visibility = tag == "shared" ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ToolChannel_Changed(object sender, SelectionChangedEventArgs e)
@@ -327,6 +320,122 @@ public partial class MainWindow
         });
     }
 
+    private const string SecretMask = "••••••••••••••••••••••";
+    private System.Windows.Threading.DispatcherTimer? geminiSecretMaskTimer;
+    private System.Windows.Threading.DispatcherTimer? geminiClipboardClearTimer;
+    private uint geminiSecretClipboardSeq;
+    private bool geminiSecretRevealed;
+
+    private void MaskGeminiOAuthSecret()
+    {
+        geminiSecretMaskTimer?.Stop();
+        geminiSecretRevealed = false;
+        if (GeminiOAuthClientSecret is not null) GeminiOAuthClientSecret.Text = SecretMask;
+        if (GeminiOAuthRevealBtn is not null) GeminiOAuthRevealBtn.Content = "显示";
+    }
+
+    private void ResetGeminiOAuthCredentialView()
+    {
+        MaskGeminiOAuthSecret();
+        if (GeminiOAuthClientId is not null) GeminiOAuthClientId.Text = "点击复制或显示后按需读取";
+        ClearGeminiSecretClipboardNow();
+    }
+
+    private void ClearGeminiSecretClipboardNow()
+    {
+        geminiClipboardClearTimer?.Stop();
+        if (geminiSecretClipboardSeq != 0)
+        {
+            try { LocalSecretReader.ClearClipboardIfUnchanged(geminiSecretClipboardSeq); } catch { }
+            geminiSecretClipboardSeq = 0;
+        }
+    }
+
+    private void ScheduleGeminiClipboardClear()
+    {
+        geminiClipboardClearTimer ??= new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        geminiClipboardClearTimer.Stop();
+        geminiClipboardClearTimer.Tick -= GeminiClipboardClear_Tick;
+        geminiClipboardClearTimer.Tick += GeminiClipboardClear_Tick;
+        geminiClipboardClearTimer.Start();
+    }
+
+    private void GeminiClipboardClear_Tick(object? sender, EventArgs e)
+    {
+        geminiClipboardClearTimer?.Stop();
+        if (geminiSecretClipboardSeq != 0)
+        {
+            try
+            {
+                var cleared = LocalSecretReader.ClearClipboardIfUnchanged(geminiSecretClipboardSeq);
+                if (cleared && GeminiOAuthSecretHint is not null)
+                    GeminiOAuthSecretHint.Text = "已按 30 秒策略清除未变更的剪贴板凭据。";
+            }
+            catch { }
+            geminiSecretClipboardSeq = 0;
+        }
+    }
+
+    private void GeminiSecretMask_Tick(object? sender, EventArgs e) => MaskGeminiOAuthSecret();
+
+    private void GeminiOAuthCopyId_Click(object sender, RoutedEventArgs e)
+    {
+        var result = LocalSecretReader.ReadOAuthManual(workspaceRoot, "gemini", "gemini-hosted");
+        if (!result.Ok || result.Credentials is null)
+        {
+            vm.Message = "未能读取 OAuth Client ID（原因码：" + result.ErrorCode + "）。请确认已注册回调。";
+            return;
+        }
+        if (GeminiOAuthClientId is not null) GeminiOAuthClientId.Text = result.Credentials.Value.ClientId;
+        Clipboard.SetText(result.Credentials.Value.ClientId);
+        vm.Message = "已复制 Gemini OAuth Client ID。";
+    }
+
+    private void GeminiOAuthReveal_Click(object sender, RoutedEventArgs e)
+    {
+        if (geminiSecretRevealed)
+        {
+            MaskGeminiOAuthSecret();
+            return;
+        }
+        var result = LocalSecretReader.ReadOAuthManual(workspaceRoot, "gemini", "gemini-hosted");
+        if (!result.Ok || result.Credentials is null)
+        {
+            vm.Message = "未能读取 OAuth Client Secret（原因码：" + result.ErrorCode + "）。请确认已注册回调。";
+            return;
+        }
+        if (GeminiOAuthClientId is not null) GeminiOAuthClientId.Text = result.Credentials.Value.ClientId;
+        if (GeminiOAuthClientSecret is not null) GeminiOAuthClientSecret.Text = result.Credentials.Value.ClientSecret;
+        if (GeminiOAuthRevealBtn is not null) GeminiOAuthRevealBtn.Content = "隐藏";
+        geminiSecretRevealed = true;
+        geminiSecretMaskTimer ??= new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+        geminiSecretMaskTimer.Stop();
+        geminiSecretMaskTimer.Tick -= GeminiSecretMask_Tick;
+        geminiSecretMaskTimer.Tick += GeminiSecretMask_Tick;
+        geminiSecretMaskTimer.Start();
+        if (GeminiOAuthSecretHint is not null)
+            GeminiOAuthSecretHint.Text = "Secret 已临时显示（15 秒后自动重新掩码；失焦/切页/最小化/锁屏立即隐藏）。";
+    }
+
+    private void GeminiOAuthCopySecret_Click(object sender, RoutedEventArgs e)
+    {
+        var result = LocalSecretReader.ReadOAuthManual(workspaceRoot, "gemini", "gemini-hosted");
+        if (!result.Ok || result.Credentials is null)
+        {
+            vm.Message = "未能读取 OAuth Client Secret（原因码：" + result.ErrorCode + "）。请确认已注册回调。";
+            return;
+        }
+        if (GeminiOAuthClientId is not null) GeminiOAuthClientId.Text = result.Credentials.Value.ClientId;
+        if (LocalSecretReader.CopySensitiveText(result.Credentials.Value.ClientSecret, out var seq))
+        {
+            geminiSecretClipboardSeq = seq;
+            ScheduleGeminiClipboardClear();
+            vm.Message = "已安全复制 Client Secret（已排除剪贴板历史/云同步，30 秒后若未变更将自动清除）。";
+            if (GeminiOAuthSecretHint is not null)
+                GeminiOAuthSecretHint.Text = "Client Secret 已复制，未在界面显示明文；约 30 秒后若剪贴板未变更将自动清除。";
+        }
+    }
+
     private async void GeminiOAuthRegister_Click(object sender, RoutedEventArgs e)
     {
         if (!vm.GeminiOAuthRunning || GeminiOAuthCallback is null) return;
@@ -337,6 +446,7 @@ public partial class MainWindow
             return;
         }
         if (!Confirm("确认注册该 Google OAuth 回调地址至当前 Gemini 实例？")) return;
+        ResetGeminiOAuthCredentialView();
         await Run(() => client.RequestAsync("gemini.oauth.register", new { confirmed = true, callbackUrl }));
     }
 
@@ -351,6 +461,7 @@ public partial class MainWindow
     {
         if (!vm.GeminiOAuthRunning) return;
         if (!Confirm("确认撤销全部已颁发的 Gemini OAuth Access/Refresh 授权？")) return;
+        ResetGeminiOAuthCredentialView();
         await Run(() => client.RequestAsync("gemini.oauth.revoke", new { confirmed = true }));
     }
 }

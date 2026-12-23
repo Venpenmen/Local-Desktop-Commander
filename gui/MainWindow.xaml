@@ -462,24 +462,26 @@
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
-            <TabItem>
+            <TabItem x:Name="ConnectSettingsTab">
                 <TabItem.Header>
                     <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="⌁" FontSize="18" Width="28"/>
-                        <TextBlock Text="连接管理" VerticalAlignment="Center"/>
+                        <TextBlock Text="⚙" FontSize="17" Width="28"/>
+                        <TextBlock Text="连接与设置" VerticalAlignment="Center"/>
                     </StackPanel>
                 </TabItem.Header>
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="20,18,20,8">
                         <DockPanel Margin="0,0,0,14">
-                            <ComboBox x:Name="ConnectionScopeSelector" DockPanel.Dock="Right" Width="156"
-                                      SelectionChanged="ConnectionScope_Changed" AutomationProperties.Name="连接通道筛选">
-                                <ComboBoxItem Tag="all" Content="全部通道" IsSelected="True"/>
-                                <ComboBoxItem Tag="chatgpt" Content="仅 ChatGPT"/>
-                                <ComboBoxItem Tag="gemini" Content="仅 Gemini"/>
+                            <ComboBox x:Name="ConfigScopeSelector" DockPanel.Dock="Right" Width="204"
+                                      SelectionChanged="ConfigScope_Changed" AutomationProperties.Name="提供端配置切换">
+                                <ComboBoxItem Tag="chatgpt" Content="ChatGPT" IsSelected="True"/>
+                                <ComboBoxItem Tag="gemini" Content="Gemini"/>
+                                <ComboBoxItem Tag="claude" Content="Claude（即将集成）"/>
+                                <ComboBoxItem Tag="shared" Content="共享与向导"/>
                             </ComboBox>
-                            <TextBlock Text="连接管理" Style="{StaticResource PageTitle}" VerticalAlignment="Center"/>
+                            <TextBlock Text="连接与设置" Style="{StaticResource PageTitle}" VerticalAlignment="Center"/>
                         </DockPanel>
+                        <StackPanel x:Name="ChatGptConfigPanel">
                         <StackPanel x:Name="ChatGptConnectionSection">
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
@@ -534,6 +536,123 @@
                                 </StackPanel>
                             </Border>
                         </StackPanel>
+                        <StackPanel x:Name="ChatGptSettingsSection">
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel IsEnabled="{Binding CanOperate}">
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                        <Border Style="{StaticResource ScopeBadgeChatGpt}">
+                                            <TextBlock Text="ChatGPT" Style="{StaticResource ScopeBadgeText}"/>
+                                        </Border>
+                                        <TextBlock Text="工具模式与文件访问权限" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding ChatGptTargetSummary}" Style="{StaticResource Hint}" Margin="0,0,0,10"/>
+                                    <TextBlock Text="工具模式" Style="{StaticResource Hint}" Margin="0,0,0,6"/>
+                                    <ComboBox x:Name="ToolMode" Width="305" HorizontalAlignment="Left"
+                                              SelectedValuePath="Tag">
+                                        <ComboBoxItem Tag="files" Content="文件模式 · 14 项工具"/>
+                                        <ComboBoxItem Tag="terminal" Content="完整终端模式 · 21 项工具"/>
+                                    </ComboBox>
+                                    <TextBlock Text="完整终端模式使用 Windows 当前用户权限，不受文件授权根限制。"
+                                               Style="{StaticResource Hint}" Margin="0,7,0,0"/>
+                                    <TextBlock Text="文件访问权限" Style="{StaticResource Hint}" Margin="0,14,0,6"/>
+                                    <ComboBox x:Name="AccessMode" Width="305" HorizontalAlignment="Left"
+                                              SelectedValuePath="Tag">
+                                        <ComboBoxItem Tag="restricted" Content="Restricted · 受限访问"/>
+                                        <ComboBoxItem Tag="full" Content="Full · 完整文件访问"
+                                                      IsEnabled="{Binding FullAvailable}"/>
+                                    </ComboBox>
+                                    <TextBlock Text="{Binding FullNotice}" Style="{StaticResource Hint}" Margin="0,7,0,0"/>
+                                    <TextBlock Text="授权根目录" Style="{StaticResource Hint}" Margin="0,14,0,6"/>
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Content="浏览" Click="Browse_Click" Margin="8,0,0,0"/>
+                                        <TextBox x:Name="RootPath"/>
+                                    </DockPanel>
+                                    <TextBlock Text="修改权限或目录前需要停止 ChatGPT 服务；保存后按实际状态确认生效。"
+                                               Style="{StaticResource Hint}" Margin="0,7,0,0"/>
+                                    <WrapPanel Margin="0,14,0,0">
+                                        <Button Content="读取当前配置" Click="Load_Click"/>
+                                        <Button Content="保存配置" Click="Save_Click"/>
+                                        <Button Content="保存并启动" Click="SaveStart_Click"
+                                                Style="{StaticResource PrimaryButton}"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                        <Border Style="{StaticResource ScopeBadgeChatGpt}">
+                                            <TextBlock Text="ChatGPT" Style="{StaticResource ScopeBadgeText}"/>
+                                        </Border>
+                                        <TextBlock Text="网络代理" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding ProxyStatus}" Style="{StaticResource Hint}" Margin="0,2,0,10"/>
+                                    <StackPanel IsEnabled="{Binding CanManageHosted}">
+                                        <ComboBox x:Name="ProxyMode" SelectedValuePath="Tag" Width="305"
+                                                  HorizontalAlignment="Left" SelectionChanged="ProxyMode_Changed">
+                                            <ComboBoxItem Tag="direct" Content="仅直连"/>
+                                            <ComboBoxItem Tag="auto" Content="自动选择（推荐）"/>
+                                            <ComboBoxItem Tag="manual" Content="手动 HTTP 本地代理"/>
+                                        </ComboBox>
+                                        <TextBox x:Name="ProxyAddress" Margin="0,10,0,0"
+                                                 ToolTip="仅支持 127.0.0.1 或 localhost 的 HTTP 端口"
+                                                 AutomationProperties.Name="本地 HTTP 代理地址"/>
+                                        <TextBlock Text="只配置当前实例 ChatGPT 通道；保存新代理后需手动重启生效。" Style="{StaticResource Hint}"
+                                                   Margin="0,7,0,10"/>
+                                        <WrapPanel>
+                                            <Button Content="测试当前连接" Click="ProxyTest_Click" ToolTip="测试已保存代理或自动路径；未保存输入不参与测试"/>
+                                            <Button Content="保存代理配置" Click="ProxySave_Click"
+                                                    Style="{StaticResource PrimaryButton}"/>
+                                        </WrapPanel>
+                                    </StackPanel>
+                                    <TextBlock Text="自动模式备用线路 · 按端独立" Style="{StaticResource SectionTitle}" Margin="0,16,0,6"/>
+                                    <WrapPanel>
+                                        <Button Content="读取 ChatGPT" Tag="openai" Click="LoadRoutes_Click"/>
+                                        <Button Content="读取 Gemini" Tag="gemini" Click="LoadRoutes_Click"/>
+                                    </WrapPanel>
+                                    <TextBlock x:Name="RouteProvider" Text="先选择提供端。每行填写 localhost:端口 和可选备注，最多六行。" TextWrapping="Wrap"/>
+                                    <TextBox x:Name="RouteList" AcceptsReturn="True" Height="88" VerticalScrollBarVisibility="Auto" MaxLength="700"/>
+                                    <CheckBox x:Name="RouteDirect" Content="自动模式允许直连回退（仍可能经过 TUN）"/>
+                                    <WrapPanel>
+                                        <Button Content="保存备用策略" Click="SaveRoutes_Click"/>
+                                        <Button Content="重新检测 ChatGPT 中继" Click="RecheckRoutes_Click"/>
+                                    </WrapPanel>
+                                    <TextBlock Text="备注不验证地区。手动代理只固定入口。旧临时中继请先确认身份并停用对应端，再选择自动并保存。Gemini 策略在下次启动生效。" TextWrapping="Wrap" Style="{StaticResource Hint}"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                        <Border Style="{StaticResource ScopeBadgeChatGpt}">
+                                            <TextBlock Text="ChatGPT" Style="{StaticResource ScopeBadgeText}"/>
+                                        </Border>
+                                        <TextBlock Text="OpenAI 隧道与 DPAPI 凭据" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding CredentialStatus}" Style="{StaticResource Hint}"
+                                               Margin="0,4,0,8"/>
+                                    <StackPanel IsEnabled="{Binding CanManageHosted}">
+                                        <TextBlock Text="OpenAI Tunnel ID（停止 ChatGPT 后可修改）" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                        <DockPanel Margin="0,0,0,10">
+                                            <Button DockPanel.Dock="Right" Content="保存 Tunnel ID" Click="OpenAiTunnelSave_Click"
+                                                    IsEnabled="{Binding CanStart}" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0"/>
+                                            <TextBox x:Name="OpenAiTunnelId" ToolTip="例如 tunnel_6b0e414cd37481918c8ddb38f39d9c4e"
+                                                     AutomationProperties.Name="OpenAI Tunnel ID"/>
+                                        </DockPanel>
+                                        <TextBlock Text="OpenAI Runtime Key（Windows DPAPI 加密保存，不回显明文、不进日志）"
+                                                   Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                        <DockPanel>
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                                                <Button Content="保存 Runtime Key" Click="OpenAiCredentialSave_Click" Style="{StaticResource PrimaryButton}"/>
+                                                <Button Content="清除已存凭据" Click="OpenAiCredentialClear_Click"/>
+                                            </StackPanel>
+                                            <PasswordBox x:Name="OpenAiRuntimeSecret" MinHeight="36" Padding="8,6"
+                                                         AutomationProperties.Name="OpenAI Runtime Key"/>
+                                        </DockPanel>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                        </StackPanel>
+                        <StackPanel x:Name="GeminiConfigPanel" Visibility="Collapsed">
                         <StackPanel x:Name="GeminiConnectionSection">
                             <Border Style="{StaticResource Card}">
                                 <StackPanel>
@@ -567,12 +686,166 @@
                                         <Button DockPanel.Dock="Right" Content="注册回调" Click="GeminiOAuthRegister_Click" Margin="8,0,0,0"/>
                                         <TextBox x:Name="GeminiOAuthCallback" ToolTip="粘贴 Gemini 页面提供的精确 Google OAuth 回调 URL"/>
                                     </DockPanel>
+                                    <Border Background="{DynamicResource SurfaceAlt}" BorderBrush="{DynamicResource Border}" BorderThickness="1" CornerRadius="6" Padding="10" Margin="0,0,0,8">
+                                        <StackPanel>
+                                            <TextBlock Text="手动 OAuth 客户端凭据（按需本地 DPAPI 解密，不经过管理 JSON API）" Style="{StaticResource Hint}" Margin="0,0,0,6"/>
+                                            <TextBlock Text="Client ID" Style="{StaticResource Hint}" Margin="0,0,0,3"/>
+                                            <DockPanel Margin="0,0,0,6">
+                                                <Button DockPanel.Dock="Right" Content="复制 ID" Click="GeminiOAuthCopyId_Click" Margin="8,0,0,0"/>
+                                                <TextBox x:Name="GeminiOAuthClientId" IsReadOnly="True" Text="点击复制或显示后按需读取" FontFamily="Consolas" FontSize="12"/>
+                                            </DockPanel>
+                                            <TextBlock Text="Client Secret（默认掩码，支持不看明文直接复制）" Style="{StaticResource Hint}" Margin="0,0,0,3"/>
+                                            <DockPanel Margin="0,0,0,4">
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                                                    <Button x:Name="GeminiOAuthRevealBtn" Content="显示" Click="GeminiOAuthReveal_Click"/>
+                                                    <Button Content="复制 Secret" Click="GeminiOAuthCopySecret_Click" Margin="0"/>
+                                                </StackPanel>
+                                                <TextBox x:Name="GeminiOAuthClientSecret" IsReadOnly="True" Text="••••••••••••••••••••••" FontFamily="Consolas" FontSize="12"/>
+                                            </DockPanel>
+                                            <TextBlock x:Name="GeminiOAuthSecretHint" Text="显隐 15 秒后自动重新掩码；失焦、切页、最小化或锁屏立即隐藏。复制后约 30 秒且剪贴板未变时自动清除。" Style="{StaticResource Hint}"/>
+                                        </StackPanel>
+                                    </Border>
                                     <WrapPanel IsEnabled="{Binding GeminiOAuthRunning}">
                                         <Button Content="一键预授权（5分钟）" Click="GeminiOAuthArm_Click" Style="{StaticResource PrimaryButton}"/>
                                         <Button Content="撤销全部授权" Click="GeminiOAuthRevoke_Click"/>
                                     </WrapPanel>
                                 </StackPanel>
                             </Border>
+                        </StackPanel>
+                        <StackPanel x:Name="GeminiSettingsSection">
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+                                        <Border Style="{StaticResource ScopeBadgeGemini}">
+                                            <TextBlock Text="Gemini" Style="{StaticResource ScopeBadgeText}"/>
+                                        </Border>
+                                        <TextBlock Text="工具模式与独立文件访问权限（停止 Gemini 后可修改）" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <UniformGrid Columns="2" Margin="0,0,0,8">
+                                        <StackPanel Margin="0,0,8,0">
+                                            <TextBlock Text="文件访问权限" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                            <ComboBox x:Name="GeminiAccessMode" SelectedValuePath="Tag">
+                                                <ComboBoxItem Tag="restricted" Content="Restricted（仅限授权目录）"/>
+                                                <ComboBoxItem Tag="full" Content="Full（跨本机盘符 · 需确认）"/>
+                                            </ComboBox>
+                                        </StackPanel>
+                                        <StackPanel Margin="8,0,0,0">
+                                            <TextBlock Text="工具模式" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                            <ComboBox x:Name="GeminiToolMode" SelectedValuePath="Tag">
+                                                <ComboBoxItem Tag="files" Content="文件模式（14 项工具）"/>
+                                                <ComboBoxItem Tag="terminal" Content="完整终端模式（21 项 · 当前用户权限）"/>
+                                            </ComboBox>
+                                        </StackPanel>
+                                    </UniformGrid>
+                                    <TextBlock Text="Gemini 独立授权根目录" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                    <DockPanel Margin="0,0,0,10">
+                                        <Button DockPanel.Dock="Right" Content="浏览…" Click="GeminiBrowseRoot_Click" Margin="8,0,0,0"/>
+                                        <TextBox x:Name="GeminiRootPath"/>
+                                    </DockPanel>
+                                    <WrapPanel>
+                                        <Button Content="读取 Gemini 配置" Click="GeminiLoadConfig_Click" IsEnabled="{Binding GeminiAvailable}"/>
+                                        <Button Content="保存 Gemini 权限与模式" Click="GeminiSaveConfig_Click"
+                                                Style="{StaticResource PrimaryButton}" IsEnabled="{Binding GeminiCanStart}"/>
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                        <Border Style="{StaticResource ScopeBadgeGemini}">
+                                            <TextBlock Text="Gemini" Style="{StaticResource ScopeBadgeText}"/>
+                                        </Border>
+                                        <TextBlock Text="公网隧道配置与独立 DPAPI 凭据" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding GeminiTunnelSummary}" Style="{StaticResource Hint}" Margin="0,2,0,4"/>
+                                    <TextBlock Text="{Binding GeminiCredentialSummary}" Style="{StaticResource Hint}" Margin="0,0,0,10"/>
+                                    <UniformGrid Columns="3" Margin="0,0,0,8">
+                                        <StackPanel Margin="0,0,6,0">
+                                            <TextBlock Text="隧道提供商" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                            <ComboBox x:Name="GeminiTunnelProvider" SelectedValuePath="Tag">
+                                                <ComboBoxItem Tag="cloudflare-named" Content="Cloudflare Named"/>
+                                                <ComboBoxItem Tag="ngrok" Content="ngrok"/>
+                                                <ComboBoxItem Tag="cloudflare-quick" Content="Cloudflare Quick"/>
+                                                <ComboBoxItem Tag="external-https" Content="External HTTPS"/>
+                                            </ComboBox>
+                                        </StackPanel>
+                                        <StackPanel Margin="3,0,3,0">
+                                            <TextBlock Text="固定 HTTPS Issuer" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                            <TextBox x:Name="GeminiTunnelIssuer" ToolTip="例如 https://gemini.example.org"/>
+                                        </StackPanel>
+                                        <StackPanel Margin="6,0,0,0">
+                                            <TextBlock Text="本地回环端口" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                            <TextBox x:Name="GeminiTunnelPort" Text="18767"/>
+                                        </StackPanel>
+                                    </UniformGrid>
+                                    <StackPanel x:Name="GeminiProxyEditor" IsEnabled="False" Margin="0,0,0,12">
+                                        <CheckBox x:Name="GeminiProxyEnabled" IsThreeState="True" Content="Gemini 代理（空框直连 · 勾选手动 · 横线自动）" Margin="0,0,0,6"/>
+                                        <DockPanel>
+                                            <WrapPanel DockPanel.Dock="Right" IsEnabled="{Binding GeminiCanOperate}">
+                                                <Button Content="保存代理" Click="GeminiSaveProxy_Click" Margin="8,0,6,0"/>
+                                                <Button x:Name="GeminiClearProxy" Content="清除代理" Click="GeminiSaveProxy_Click"/>
+                                            </WrapPanel>
+                                            <TextBox x:Name="GeminiProxyAddress" ToolTip="127.0.0.1 或 localhost 加端口，例如 localhost:8080"/>
+                                        </DockPanel>
+                                        <TextBlock Style="{StaticResource Hint}" Text="仅限本机 HTTP 代理（如 localhost:8080）。取消勾选并保存可保留地址。下次启动 Gemini 时生效，本机回环直连。" Margin="0,4,0,0"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="GeminiResetAuth" Content="更换 Issuer 时重置已有 OAuth 授权" Margin="0,0,0,8"/>
+                                    <WrapPanel Margin="0,0,0,8">
+                                        <CheckBox x:Name="GeminiEnableOAuth" Content="启动时启用 OAuth 网关（直连官网默认开启）" Margin="0,0,14,0" IsChecked="True"/>
+                                        <CheckBox x:Name="GeminiEnableTunnel" Content="启动时启用公网隧道" IsChecked="True"/>
+                                    </WrapPanel>
+                                    <WrapPanel Margin="0,0,0,10" IsEnabled="{Binding GeminiCanStart}">
+                                        <Button Content="保存隧道配置" Click="GeminiSaveTunnel_Click" Style="{StaticResource PrimaryButton}"/>
+                                    </WrapPanel>
+                                    <TextBlock Text="隧道 Token（DPAPI 加密保存，不回显明文）" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
+                                    <DockPanel IsEnabled="{Binding GeminiCanStart}">
+                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                                            <Button Content="保存 Token" Click="GeminiSaveCredential_Click"/>
+                                            <Button Content="清除 Token" Click="GeminiClearCredential_Click"/>
+                                        </StackPanel>
+                                        <PasswordBox x:Name="GeminiTunnelSecret" MinHeight="36" Padding="8,6"/>
+                                    </DockPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                        </StackPanel>
+                        <StackPanel x:Name="ClaudeConfigPanel" Visibility="Collapsed">
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="Claude 远程 MCP（v1.2.2 Milestone 2 即将集成）" Style="{StaticResource SectionTitle}" Margin="0,0,0,8"/>
+                                    <TextBlock Text="阶段 0 Spike 已在 Claude Desktop（Free）完成实机验证（OAuth 2.1 + DCR + 本机 5 分钟预授权 + Cloudflare Named Tunnel，读写与跨根拒绝均通过）。" Style="{StaticResource Hint}" Margin="0,0,0,6"/>
+                                    <TextBlock Text="Milestone 2 将接入共享传输层（transports/remote-mcp/）、LDC-Claude.ps1 独立管理适配器、独立授权根/DPAPI/端口及 M2 三端调用观测。" Style="{StaticResource Hint}"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                        <StackPanel x:Name="SharedConfigPanel" Visibility="Collapsed">
+                        <StackPanel x:Name="SharedSettingsSection">
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                                        <Border Style="{StaticResource ScopeBadgeShared}">
+                                            <TextBlock Text="双端共享" Style="{StaticResource ScopeBadgeText}"/>
+                                        </Border>
+                                        <TextBlock Text="首次使用引导" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
+                                    </StackPanel>
+                                    <TextBlock Text="按步骤检查实例、工具模式、文件权限与适用的连接配置。已有实例可随时重新打开。"
+                                               Style="{StaticResource Hint}" Margin="0,2,0,10"/>
+                                    <Button Content="打开配置向导" HorizontalAlignment="Left"
+                                            Click="Wizard_Click" IsEnabled="{Binding CanOperate}"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <ToggleButton x:Name="SettingsDetailsToggle" Style="{StaticResource DetailToggle}"
+                                                  Content="目标配置与回滚信息 ▼" Checked="SettingsDetails_Changed"
+                                                  Unchecked="SettingsDetails_Changed"/>
+                                    <StackPanel x:Name="SettingsDetailsPanel" Visibility="Collapsed" Margin="0,7,0,0">
+                                        <TextBlock Text="{Binding TargetDetails}" FontSize="12"
+                                                   Foreground="{DynamicResource TextSecondary}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
                         </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
@@ -922,266 +1195,6 @@
                                            Margin="0,8,0,0"/>
                             </StackPanel>
                         </Border>
-                    </StackPanel>
-                </ScrollViewer>
-            </TabItem>
-            <TabItem>
-                <TabItem.Header>
-                    <StackPanel Orientation="Horizontal">
-                        <TextBlock Text="⚙" FontSize="17" Width="28"/>
-                        <TextBlock Text="运行设置" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </TabItem.Header>
-                <ScrollViewer VerticalScrollBarVisibility="Auto">
-                    <StackPanel Margin="20,18,20,8">
-                        <DockPanel Margin="0,0,0,14">
-                            <ComboBox x:Name="SettingsScopeSelector" DockPanel.Dock="Right" Width="168"
-                                      SelectionChanged="SettingsScope_Changed" AutomationProperties.Name="设置作用域筛选">
-                                <ComboBoxItem Tag="all" Content="全部设置" IsSelected="True"/>
-                                <ComboBoxItem Tag="chatgpt" Content="仅 ChatGPT"/>
-                                <ComboBoxItem Tag="gemini" Content="仅 Gemini"/>
-                                <ComboBoxItem Tag="shared" Content="仅双端共享"/>
-                            </ComboBox>
-                            <TextBlock Text="运行设置" Style="{StaticResource PageTitle}" VerticalAlignment="Center"/>
-                        </DockPanel>
-                        <StackPanel x:Name="ChatGptSettingsSection">
-                            <Border Style="{StaticResource Card}">
-                                <StackPanel IsEnabled="{Binding CanOperate}">
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                                        <Border Style="{StaticResource ScopeBadgeChatGpt}">
-                                            <TextBlock Text="ChatGPT" Style="{StaticResource ScopeBadgeText}"/>
-                                        </Border>
-                                        <TextBlock Text="工具模式与文件访问权限" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                    <TextBlock Text="{Binding ChatGptTargetSummary}" Style="{StaticResource Hint}" Margin="0,0,0,10"/>
-                                    <TextBlock Text="工具模式" Style="{StaticResource Hint}" Margin="0,0,0,6"/>
-                                    <ComboBox x:Name="ToolMode" Width="305" HorizontalAlignment="Left"
-                                              SelectedValuePath="Tag">
-                                        <ComboBoxItem Tag="files" Content="文件模式 · 14 项工具"/>
-                                        <ComboBoxItem Tag="terminal" Content="完整终端模式 · 21 项工具"/>
-                                    </ComboBox>
-                                    <TextBlock Text="完整终端模式使用 Windows 当前用户权限，不受文件授权根限制。"
-                                               Style="{StaticResource Hint}" Margin="0,7,0,0"/>
-                                    <TextBlock Text="文件访问权限" Style="{StaticResource Hint}" Margin="0,14,0,6"/>
-                                    <ComboBox x:Name="AccessMode" Width="305" HorizontalAlignment="Left"
-                                              SelectedValuePath="Tag">
-                                        <ComboBoxItem Tag="restricted" Content="Restricted · 受限访问"/>
-                                        <ComboBoxItem Tag="full" Content="Full · 完整文件访问"
-                                                      IsEnabled="{Binding FullAvailable}"/>
-                                    </ComboBox>
-                                    <TextBlock Text="{Binding FullNotice}" Style="{StaticResource Hint}" Margin="0,7,0,0"/>
-                                    <TextBlock Text="授权根目录" Style="{StaticResource Hint}" Margin="0,14,0,6"/>
-                                    <DockPanel>
-                                        <Button DockPanel.Dock="Right" Content="浏览" Click="Browse_Click" Margin="8,0,0,0"/>
-                                        <TextBox x:Name="RootPath"/>
-                                    </DockPanel>
-                                    <TextBlock Text="修改权限或目录前需要停止 ChatGPT 服务；保存后按实际状态确认生效。"
-                                               Style="{StaticResource Hint}" Margin="0,7,0,0"/>
-                                    <WrapPanel Margin="0,14,0,0">
-                                        <Button Content="读取当前配置" Click="Load_Click"/>
-                                        <Button Content="保存配置" Click="Save_Click"/>
-                                        <Button Content="保存并启动" Click="SaveStart_Click"
-                                                Style="{StaticResource PrimaryButton}"/>
-                                    </WrapPanel>
-                                </StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource Card}">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                        <Border Style="{StaticResource ScopeBadgeChatGpt}">
-                                            <TextBlock Text="ChatGPT" Style="{StaticResource ScopeBadgeText}"/>
-                                        </Border>
-                                        <TextBlock Text="网络代理" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                    <TextBlock Text="{Binding ProxyStatus}" Style="{StaticResource Hint}" Margin="0,2,0,10"/>
-                                    <StackPanel IsEnabled="{Binding CanManageHosted}">
-                                        <ComboBox x:Name="ProxyMode" SelectedValuePath="Tag" Width="305"
-                                                  HorizontalAlignment="Left" SelectionChanged="ProxyMode_Changed">
-                                            <ComboBoxItem Tag="direct" Content="仅直连"/>
-                                            <ComboBoxItem Tag="auto" Content="自动选择（推荐）"/>
-                                            <ComboBoxItem Tag="manual" Content="手动 HTTP 本地代理"/>
-                                        </ComboBox>
-                                        <TextBox x:Name="ProxyAddress" Margin="0,10,0,0"
-                                                 ToolTip="仅支持 127.0.0.1 或 localhost 的 HTTP 端口"
-                                                 AutomationProperties.Name="本地 HTTP 代理地址"/>
-                                        <TextBlock Text="只配置当前实例 ChatGPT 通道；保存新代理后需手动重启生效。" Style="{StaticResource Hint}"
-                                                   Margin="0,7,0,10"/>
-                                        <WrapPanel>
-                                            <Button Content="测试当前连接" Click="ProxyTest_Click" ToolTip="测试已保存代理或自动路径；未保存输入不参与测试"/>
-                                            <Button Content="保存代理配置" Click="ProxySave_Click"
-                                                    Style="{StaticResource PrimaryButton}"/>
-                                        </WrapPanel>
-                                    </StackPanel>
-                                    <TextBlock Text="自动模式备用线路 · 按端独立" Style="{StaticResource SectionTitle}" Margin="0,16,0,6"/>
-                                    <WrapPanel>
-                                        <Button Content="读取 ChatGPT" Tag="openai" Click="LoadRoutes_Click"/>
-                                        <Button Content="读取 Gemini" Tag="gemini" Click="LoadRoutes_Click"/>
-                                    </WrapPanel>
-                                    <TextBlock x:Name="RouteProvider" Text="先选择提供端。每行填写 localhost:端口 和可选备注，最多六行。" TextWrapping="Wrap"/>
-                                    <TextBox x:Name="RouteList" AcceptsReturn="True" Height="88" VerticalScrollBarVisibility="Auto" MaxLength="700"/>
-                                    <CheckBox x:Name="RouteDirect" Content="自动模式允许直连回退（仍可能经过 TUN）"/>
-                                    <WrapPanel>
-                                        <Button Content="保存备用策略" Click="SaveRoutes_Click"/>
-                                        <Button Content="重新检测 ChatGPT 中继" Click="RecheckRoutes_Click"/>
-                                    </WrapPanel>
-                                    <TextBlock Text="备注不验证地区。手动代理只固定入口。旧临时中继请先确认身份并停用对应端，再选择自动并保存。Gemini 策略在下次启动生效。" TextWrapping="Wrap" Style="{StaticResource Hint}"/>
-                                </StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource Card}">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                        <Border Style="{StaticResource ScopeBadgeChatGpt}">
-                                            <TextBlock Text="ChatGPT" Style="{StaticResource ScopeBadgeText}"/>
-                                        </Border>
-                                        <TextBlock Text="OpenAI 隧道与 DPAPI 凭据" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                    <TextBlock Text="{Binding CredentialStatus}" Style="{StaticResource Hint}"
-                                               Margin="0,4,0,8"/>
-                                    <StackPanel IsEnabled="{Binding CanManageHosted}">
-                                        <TextBlock Text="OpenAI Tunnel ID（停止 ChatGPT 后可修改）" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
-                                        <DockPanel Margin="0,0,0,10">
-                                            <Button DockPanel.Dock="Right" Content="保存 Tunnel ID" Click="OpenAiTunnelSave_Click"
-                                                    IsEnabled="{Binding CanStart}" Style="{StaticResource PrimaryButton}" Margin="8,0,0,0"/>
-                                            <TextBox x:Name="OpenAiTunnelId" ToolTip="例如 tunnel_6b0e414cd37481918c8ddb38f39d9c4e"
-                                                     AutomationProperties.Name="OpenAI Tunnel ID"/>
-                                        </DockPanel>
-                                        <TextBlock Text="OpenAI Runtime Key（Windows DPAPI 加密保存，不回显明文、不进日志）"
-                                                   Style="{StaticResource Hint}" Margin="0,0,0,4"/>
-                                        <DockPanel>
-                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
-                                                <Button Content="保存 Runtime Key" Click="OpenAiCredentialSave_Click" Style="{StaticResource PrimaryButton}"/>
-                                                <Button Content="清除已存凭据" Click="OpenAiCredentialClear_Click"/>
-                                            </StackPanel>
-                                            <PasswordBox x:Name="OpenAiRuntimeSecret" MinHeight="36" Padding="8,6"
-                                                         AutomationProperties.Name="OpenAI Runtime Key"/>
-                                        </DockPanel>
-                                    </StackPanel>
-                                </StackPanel>
-                            </Border>
-                        </StackPanel>
-                        <StackPanel x:Name="GeminiSettingsSection">
-                            <Border Style="{StaticResource Card}">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
-                                        <Border Style="{StaticResource ScopeBadgeGemini}">
-                                            <TextBlock Text="Gemini" Style="{StaticResource ScopeBadgeText}"/>
-                                        </Border>
-                                        <TextBlock Text="工具模式与独立文件访问权限（停止 Gemini 后可修改）" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                    <UniformGrid Columns="2" Margin="0,0,0,8">
-                                        <StackPanel Margin="0,0,8,0">
-                                            <TextBlock Text="文件访问权限" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
-                                            <ComboBox x:Name="GeminiAccessMode" SelectedValuePath="Tag">
-                                                <ComboBoxItem Tag="restricted" Content="Restricted（仅限授权目录）"/>
-                                                <ComboBoxItem Tag="full" Content="Full（跨本机盘符 · 需确认）"/>
-                                            </ComboBox>
-                                        </StackPanel>
-                                        <StackPanel Margin="8,0,0,0">
-                                            <TextBlock Text="工具模式" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
-                                            <ComboBox x:Name="GeminiToolMode" SelectedValuePath="Tag">
-                                                <ComboBoxItem Tag="files" Content="文件模式（14 项工具）"/>
-                                                <ComboBoxItem Tag="terminal" Content="完整终端模式（21 项 · 当前用户权限）"/>
-                                            </ComboBox>
-                                        </StackPanel>
-                                    </UniformGrid>
-                                    <TextBlock Text="Gemini 独立授权根目录" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
-                                    <DockPanel Margin="0,0,0,10">
-                                        <Button DockPanel.Dock="Right" Content="浏览…" Click="GeminiBrowseRoot_Click" Margin="8,0,0,0"/>
-                                        <TextBox x:Name="GeminiRootPath"/>
-                                    </DockPanel>
-                                    <WrapPanel>
-                                        <Button Content="读取 Gemini 配置" Click="GeminiLoadConfig_Click" IsEnabled="{Binding GeminiAvailable}"/>
-                                        <Button Content="保存 Gemini 权限与模式" Click="GeminiSaveConfig_Click"
-                                                Style="{StaticResource PrimaryButton}" IsEnabled="{Binding GeminiCanStart}"/>
-                                    </WrapPanel>
-                                </StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource Card}">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                        <Border Style="{StaticResource ScopeBadgeGemini}">
-                                            <TextBlock Text="Gemini" Style="{StaticResource ScopeBadgeText}"/>
-                                        </Border>
-                                        <TextBlock Text="公网隧道配置与独立 DPAPI 凭据" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                    <TextBlock Text="{Binding GeminiTunnelSummary}" Style="{StaticResource Hint}" Margin="0,2,0,4"/>
-                                    <TextBlock Text="{Binding GeminiCredentialSummary}" Style="{StaticResource Hint}" Margin="0,0,0,10"/>
-                                    <UniformGrid Columns="3" Margin="0,0,0,8">
-                                        <StackPanel Margin="0,0,6,0">
-                                            <TextBlock Text="隧道提供商" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
-                                            <ComboBox x:Name="GeminiTunnelProvider" SelectedValuePath="Tag">
-                                                <ComboBoxItem Tag="cloudflare-named" Content="Cloudflare Named"/>
-                                                <ComboBoxItem Tag="ngrok" Content="ngrok"/>
-                                                <ComboBoxItem Tag="cloudflare-quick" Content="Cloudflare Quick"/>
-                                                <ComboBoxItem Tag="external-https" Content="External HTTPS"/>
-                                            </ComboBox>
-                                        </StackPanel>
-                                        <StackPanel Margin="3,0,3,0">
-                                            <TextBlock Text="固定 HTTPS Issuer" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
-                                            <TextBox x:Name="GeminiTunnelIssuer" ToolTip="例如 https://gemini.example.org"/>
-                                        </StackPanel>
-                                        <StackPanel Margin="6,0,0,0">
-                                            <TextBlock Text="本地回环端口" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
-                                            <TextBox x:Name="GeminiTunnelPort" Text="18767"/>
-                                        </StackPanel>
-                                    </UniformGrid>
-                                    <StackPanel x:Name="GeminiProxyEditor" IsEnabled="False" Margin="0,0,0,12">
-                                        <CheckBox x:Name="GeminiProxyEnabled" IsThreeState="True" Content="Gemini 代理（空框直连 · 勾选手动 · 横线自动）" Margin="0,0,0,6"/>
-                                        <DockPanel>
-                                            <WrapPanel DockPanel.Dock="Right" IsEnabled="{Binding GeminiCanOperate}">
-                                                <Button Content="保存代理" Click="GeminiSaveProxy_Click" Margin="8,0,6,0"/>
-                                                <Button x:Name="GeminiClearProxy" Content="清除代理" Click="GeminiSaveProxy_Click"/>
-                                            </WrapPanel>
-                                            <TextBox x:Name="GeminiProxyAddress" ToolTip="127.0.0.1 或 localhost 加端口，例如 localhost:8080"/>
-                                        </DockPanel>
-                                        <TextBlock Style="{StaticResource Hint}" Text="仅限本机 HTTP 代理（如 localhost:8080）。取消勾选并保存可保留地址。下次启动 Gemini 时生效，本机回环直连。" Margin="0,4,0,0"/>
-                                    </StackPanel>
-                                    <CheckBox x:Name="GeminiResetAuth" Content="更换 Issuer 时重置已有 OAuth 授权" Margin="0,0,0,8"/>
-                                    <WrapPanel Margin="0,0,0,8">
-                                        <CheckBox x:Name="GeminiEnableOAuth" Content="启动时启用 OAuth 网关（直连官网默认开启）" Margin="0,0,14,0" IsChecked="True"/>
-                                        <CheckBox x:Name="GeminiEnableTunnel" Content="启动时启用公网隧道" IsChecked="True"/>
-                                    </WrapPanel>
-                                    <WrapPanel Margin="0,0,0,10" IsEnabled="{Binding GeminiCanStart}">
-                                        <Button Content="保存隧道配置" Click="GeminiSaveTunnel_Click" Style="{StaticResource PrimaryButton}"/>
-                                    </WrapPanel>
-                                    <TextBlock Text="隧道 Token（DPAPI 加密保存，不回显明文）" Style="{StaticResource Hint}" Margin="0,0,0,4"/>
-                                    <DockPanel IsEnabled="{Binding GeminiCanStart}">
-                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
-                                            <Button Content="保存 Token" Click="GeminiSaveCredential_Click"/>
-                                            <Button Content="清除 Token" Click="GeminiClearCredential_Click"/>
-                                        </StackPanel>
-                                        <PasswordBox x:Name="GeminiTunnelSecret" MinHeight="36" Padding="8,6"/>
-                                    </DockPanel>
-                                </StackPanel>
-                            </Border>
-                        </StackPanel>
-                        <StackPanel x:Name="SharedSettingsSection">
-                            <Border Style="{StaticResource Card}">
-                                <StackPanel>
-                                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                        <Border Style="{StaticResource ScopeBadgeShared}">
-                                            <TextBlock Text="双端共享" Style="{StaticResource ScopeBadgeText}"/>
-                                        </Border>
-                                        <TextBlock Text="首次使用引导" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
-                                    </StackPanel>
-                                    <TextBlock Text="按步骤检查实例、工具模式、文件权限与适用的连接配置。已有实例可随时重新打开。"
-                                               Style="{StaticResource Hint}" Margin="0,2,0,10"/>
-                                    <Button Content="打开配置向导" HorizontalAlignment="Left"
-                                            Click="Wizard_Click" IsEnabled="{Binding CanOperate}"/>
-                                </StackPanel>
-                            </Border>
-                            <Border Style="{StaticResource Card}">
-                                <StackPanel>
-                                    <ToggleButton x:Name="SettingsDetailsToggle" Style="{StaticResource DetailToggle}"
-                                                  Content="目标配置与回滚信息 ▼" Checked="SettingsDetails_Changed"
-                                                  Unchecked="SettingsDetails_Changed"/>
-                                    <StackPanel x:Name="SettingsDetailsPanel" Visibility="Collapsed" Margin="0,7,0,0">
-                                        <TextBlock Text="{Binding TargetDetails}" FontSize="12"
-                                                   Foreground="{DynamicResource TextSecondary}"/>
-                                    </StackPanel>
-                                </StackPanel>
-                            </Border>
-                        </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
