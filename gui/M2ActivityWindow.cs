@@ -15,6 +15,7 @@ public partial class MainWindow
     private List<string> verifiedObservabilityDirs = new();
     private DateTime lastDirDiscoveryUtc = DateTime.MinValue;
     private string? lastObservedGeminiState;
+    private string? lastObservedClaudeState;
 
     private bool IsActivityTabSelected => ReferenceEquals(Pages?.SelectedItem, ActivityTab);
 
@@ -39,12 +40,14 @@ public partial class MainWindow
         {
             if (closing || WindowState == WindowState.Minimized || !IsActivityTabSelected || !activityCenter.AutoRefresh) return;
             var geminiState = vm.Get("gemini", "state");
-            var stateChanged = !string.Equals(geminiState, lastObservedGeminiState, StringComparison.Ordinal);
+            var claudeState = vm.Get("claude", "state");
+            var stateChanged = !string.Equals(geminiState, lastObservedGeminiState, StringComparison.Ordinal) ||
+                               !string.Equals(claudeState, lastObservedClaudeState, StringComparison.Ordinal);
             var discoveryDue = stateChanged || (DateTime.UtcNow - lastDirDiscoveryUtc).TotalSeconds >= 5;
             if (verifiedObservabilityDirs.Count > 0)
             {
                 if (discoveryDue)
-                    await SyncObservabilityDirsAsync(geminiState);
+                    await SyncObservabilityDirsAsync(geminiState, claudeState);
                 if (activityCenter.TryReadDirectIncremental(verifiedObservabilityDirs))
                     return;
             }
@@ -73,12 +76,13 @@ public partial class MainWindow
         return dirs;
     }
 
-    private async Task SyncObservabilityDirsAsync(string? geminiState)
+    private async Task SyncObservabilityDirsAsync(string? geminiState, string? claudeState)
     {
         if (closing || !vm.Fresh || vm.Busy || !activityGate.Wait(0)) return;
         try
         {
             lastObservedGeminiState = geminiState;
+            lastObservedClaudeState = claudeState;
             lastDirDiscoveryUtc = DateTime.UtcNow;
             var result = await client.RequestAsync("trace.query", new { limit = 1 }, timeout: TimeSpan.FromSeconds(10));
             if (closing) return;
@@ -109,6 +113,7 @@ public partial class MainWindow
             var result = await client.RequestAsync("trace.query", new { limit = 200 }, timeout: TimeSpan.FromSeconds(18));
             if (closing) return;
             lastObservedGeminiState = vm.Get("gemini", "state");
+            lastObservedClaudeState = vm.Get("claude", "state");
             lastDirDiscoveryUtc = DateTime.UtcNow;
             var dirs = ExtractObservabilityDirs(result);
             if (dirs.Count > 0) verifiedObservabilityDirs = dirs;

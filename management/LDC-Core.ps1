@@ -859,6 +859,14 @@ function Get-LdcTraceQuery {
             if ($seenDirs.Add($geminiObsDir)) { $obsDirs.Add($geminiObsDir) }
         }
     }
+    if ($script:ClaudeRuntimeDir -and $script:ClaudeInstanceId -and $script:ClaudeHostScript -and
+        (Test-Path -LiteralPath $script:ClaudeHostScript -PathType Leaf)) {
+        $claudeObsDir = Join-Path $script:ClaudeRuntimeDir "$($script:ClaudeInstanceId)\install\engine\test-runtime\observability"
+        if (Test-Path -LiteralPath $claudeObsDir -PathType Container) {
+            Assert-LdcPlainPath $claudeObsDir
+            if ($seenDirs.Add($claudeObsDir)) { $obsDirs.Add($claudeObsDir) }
+        }
+    }
 
     $sourcesFile = Join-Path $obsDir 'sources.json'
     Assert-LdcPlainPath $sourcesFile

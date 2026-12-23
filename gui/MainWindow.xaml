@@ -1569,9 +1569,10 @@
                                                 </Style>
                                             </TextBlock.Style>
                                         </TextBlock>
-                                        <TextBlock Text="{Binding SelectedRow.ProviderLabel, StringFormat=来源：{0}}" FontSize="13" Margin="0,0,0,4"/>
+                                        <TextBlock Text="{Binding SelectedRow.ActorDisplay, StringFormat=执行者：{0}}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,4"/>
                                         <TextBlock Text="{Binding SelectedRow.OperationCategory, StringFormat=操作性质：{0}}" FontSize="13" Margin="0,0,0,4"/>
-                                        <TextBlock Text="{Binding SelectedRow.CardTarget, StringFormat=操作对象：{0}}" FontSize="13" Margin="0,0,0,4"/>
+                                        <TextBlock Text="{Binding SelectedRow.TargetDisplay, StringFormat=被执行对象：{0}}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                                        <TextBlock Text="{Binding SelectedRow.DeliveryStateLabel, StringFormat=回传状态：{0}}" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,4"/>
                                         <TextBlock Text="{Binding SelectedRow.StartedLocal, StringFormat=时间：{0}}" FontSize="13" Margin="0,0,0,4"/>
                                         <TextBlock Text="{Binding SelectedRow.DurationText, StringFormat=耗时：{0}}" FontSize="13" Margin="0,0,0,8"/>
 
