@@ -576,7 +576,7 @@ function Invoke-LdcFreshInstall {
         $isRestore = $false
         $targetExists = Test-Path -LiteralPath $targetRoot -PathType Container
         $targetItems = if ($targetExists) { @(Get-ChildItem -LiteralPath $targetRoot -Force -ErrorAction SilentlyContinue) } else { @() }
-        if ($targetItems.Count -gt 0) {
+        if (@($targetItems).Count -gt 0) {
             $hasGui = Test-Path -LiteralPath (Join-Path $targetRoot 'GUI/LocalDC.Gui.exe') -PathType Leaf
             $hasCli = Test-Path -LiteralPath (Join-Path $targetRoot 'management/LDC-CLI.ps1') -PathType Leaf
             $hasLdcMarker = (Test-Path -LiteralPath (Join-Path $targetRoot 'management/versions.json')) -or
