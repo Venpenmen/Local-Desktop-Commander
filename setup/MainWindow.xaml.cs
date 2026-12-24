@@ -118,7 +118,7 @@ public partial class MainWindow : Window
         return "@(" + string.Join(",", list) + ")";
     }
 
-    private async Task ExecuteMaintenanceAsync(string label, string? zipForScript, string? targetForScript, Func<string, string> buildBody)
+    private async Task ExecuteMaintenanceAsync(string label, string? zipForScript, string? expectedZipSha256, string? targetForScript, bool preferZipScript, Func<string, string> buildBody)
     {
         if (busy) return;
         SetBusy(true);
@@ -128,13 +128,22 @@ public partial class MainWindow : Window
         try
         {
             string? maintPath = null;
-            if (!string.IsNullOrWhiteSpace(targetForScript))
+            if (!string.IsNullOrWhiteSpace(zipForScript) && preferZipScript)
+            {
+                if (string.IsNullOrWhiteSpace(expectedZipSha256))
+                {
+                    AppendLog("[ERR] 执行包内维护脚本前必须提供 64 位可信 SHA-256。");
+                    return;
+                }
+                AppendLog("正在校验发行包 SHA-256（校验通过前不会解压任何代码）...");
+                maintPath = MaintenanceBridge.ExtractMaintenanceScriptFromZip(zipForScript, expectedZipSha256, out tempDir);
+                AppendLog("发行包 SHA-256 校验通过。");
+            }
+            if (maintPath is null && !string.IsNullOrWhiteSpace(targetForScript))
             {
                 var candidate = Path.Combine(targetForScript, "management", "LDC-Maintenance.ps1");
                 if (File.Exists(candidate)) maintPath = candidate;
             }
-            if (maintPath is null && !string.IsNullOrWhiteSpace(zipForScript))
-                maintPath = MaintenanceBridge.ExtractMaintenanceScriptFromZip(zipForScript, out tempDir);
             if (maintPath is null)
             {
                 var localCandidate = Path.Combine(AppContext.BaseDirectory, "management", "LDC-Maintenance.ps1");
@@ -172,17 +181,14 @@ public partial class MainWindow : Window
         var prov = BuildProvidersLiteral(InstallChatGptCheck.IsChecked == true, InstallGeminiCheck.IsChecked == true, InstallClaudeCheck.IsChecked == true);
         var desk = DesktopShortcutCheck.IsChecked == true;
         var menu = StartMenuShortcutCheck.IsChecked == true;
-        if (string.IsNullOrEmpty(target) || string.IsNullOrEmpty(zip))
+        if (string.IsNullOrEmpty(target) || string.IsNullOrEmpty(zip) || !MaintenanceBridge.IsValidSha256(sha))
         {
-            MessageBox.Show("请选择安装目录和发行包 ZIP。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show("请选择安装目录、发行包 ZIP 并填写 64 位可信 SHA-256。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
-        await ExecuteMaintenanceAsync("全新安装", zip, null, _ =>
-        {
-            var shaArg = string.IsNullOrEmpty(sha) ? "" : $" -ExpectedSha256 {MaintenanceBridge.PsQuote(sha)}";
-            return $"Invoke-LdcFreshInstall -Target {MaintenanceBridge.PsQuote(target)} -PackageZip {MaintenanceBridge.PsQuote(zip)}{shaArg} -Providers {prov}" +
-                   (desk ? " -CreateDesktopShortcut" : "") + (menu ? " -CreateStartMenuShortcut" : "");
-        });
+        await ExecuteMaintenanceAsync("全新安装 / 恢复安装", zip, sha, null, preferZipScript: true, _ =>
+            $"Invoke-LdcFreshInstall -Target {MaintenanceBridge.PsQuote(target)} -PackageZip {MaintenanceBridge.PsQuote(zip)} -ExpectedSha256 {MaintenanceBridge.PsQuote(sha)} -Providers {prov}" +
+            (desk ? " -CreateDesktopShortcut" : "") + (menu ? " -CreateStartMenuShortcut" : ""));
     }
 
     private async void Repair_Click(object sender, RoutedEventArgs e)
@@ -195,7 +201,7 @@ public partial class MainWindow : Window
             MessageBox.Show("请选择现有安装目录。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
-        await ExecuteMaintenanceAsync("修复与增配", null, target, _ =>
+        await ExecuteMaintenanceAsync("修复与增配", null, null, target, preferZipScript: false, _ =>
             $"Invoke-LdcRepairInstall -Target {MaintenanceBridge.PsQuote(target)} -Providers {prov}" +
             (fixShortcut ? " -CreateDesktopShortcut -CreateStartMenuShortcut" : ""));
     }
@@ -205,12 +211,12 @@ public partial class MainWindow : Window
         var target = UpgradeTargetBox.Text.Trim();
         var zip = UpgradeZipBox.Text.Trim();
         var sha = UpgradeShaBox.Text.Trim();
-        if (string.IsNullOrEmpty(target) || string.IsNullOrEmpty(zip) || sha.Length != 64)
+        if (string.IsNullOrEmpty(target) || string.IsNullOrEmpty(zip) || !MaintenanceBridge.IsValidSha256(sha))
         {
             MessageBox.Show("请填写现有安装目录、新版 ZIP 路径及 64 位可信 SHA-256。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
-        await ExecuteMaintenanceAsync("离线事务升级", zip, target, _ =>
+        await ExecuteMaintenanceAsync("离线事务升级", zip, sha, target, preferZipScript: true, _ =>
             $"Invoke-LdcOfflineUpgrade -Target {MaintenanceBridge.PsQuote(target)} -PackageZip {MaintenanceBridge.PsQuote(zip)} -ExpectedSha256 {MaintenanceBridge.PsQuote(sha)} -Accept");
     }
 
@@ -225,11 +231,11 @@ public partial class MainWindow : Window
         }
         var msg = full
             ? $"确定彻底删除以下目录及其所有配置和凭据？此操作不可恢复：\n{target}"
-            : $"确定卸载以下安装目录的程序文件？（配置、运行时与凭据将被保留）\n{target}";
+            : $"确定卸载以下安装目录的受管程序文件？（用户配置、凭据与未登记文件将被保留）\n{target}";
         if (MessageBox.Show(msg, "确认卸载", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
             return;
 
-        await ExecuteMaintenanceAsync("安全卸载", null, target, _ =>
+        await ExecuteMaintenanceAsync("安全卸载", null, null, target, preferZipScript: false, _ =>
             $"Invoke-LdcSafeUninstall -Target {MaintenanceBridge.PsQuote(target)} -Accept" + (full ? " -FullClean" : ""));
     }
 }

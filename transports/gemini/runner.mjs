@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { closeSync, existsSync, fsyncSync, lstatSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { closeSync, existsSync, fsyncSync, lstatSync, openSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createBridge } from './bridge.mjs';
 import { createGateway } from './gateway.mjs';
@@ -8,7 +9,7 @@ import { createSecretStore } from './secret-store.mjs';
 import { createTunnelManager } from './tunnel-manager.mjs';
 import { createTunnelRelay } from './tunnel-relay.mjs';
 import { capabilities, validateTunnelConfig, loadTunnelConfig, saveTunnelConfig, tunnelStatus, tunnelRevision, validatePublicOrigin } from './tunnel-contract.mjs';
-import { configStatus, createInstance, isAllZeroBuffer, writeAtomicJson } from './config.mjs';
+import { clearValidatedRootCache, configStatus, createInstance, isAllZeroBuffer, writeAtomicJson } from './config.mjs';
 import { createAuditLog } from './audit.mjs';
 
 function processAlive(pid) {
@@ -87,14 +88,18 @@ export class GeminiRunner {
   tryRecoverCorruptLock(emitEvent = false) {
     if (!existsSync(this.lockFile)) return false;
     if (lstatSync(this.lockFile).isSymbolicLink()) return false;
+    const st = statSync(this.lockFile);
     const raw = readFileSync(this.lockFile);
-    if (!isAllZeroBuffer(raw)) return false;
+    const isZero = raw.length > 0
+      ? isAllZeroBuffer(raw, false)
+      : (Date.now() - st.mtimeMs >= 2000 && readFileSync(this.lockFile).length === 0);
+    if (!isZero) return false;
     const pidCandidates = [];
     for (const metaPath of [join(this.instance, 'host.json'), this.stateFile]) {
       try {
         if (!existsSync(metaPath) || lstatSync(metaPath).isSymbolicLink()) continue;
         const metaRaw = readFileSync(metaPath);
-        if (isAllZeroBuffer(metaRaw)) continue;
+        if (metaRaw.length === 0 || isAllZeroBuffer(metaRaw, false)) continue;
         const parsed = JSON.parse(metaRaw.toString('utf8'));
         if (Number.isSafeInteger(parsed?.pid) && parsed.pid > 0) pidCandidates.push(parsed.pid);
         if (Number.isSafeInteger(parsed?.enginePid) && parsed.enginePid > 0) pidCandidates.push(parsed.enginePid);
@@ -102,6 +107,22 @@ export class GeminiRunner {
     }
     for (const pid of pidCandidates) {
       if (processAlive(pid)) throw Error('INSTANCE_BUSY');
+    }
+    if (pidCandidates.length === 0) {
+      // No PID evidence in host.json/state.json: verify via OS process list and fail closed if unknown.
+      try {
+        const escaped = this.instance.replaceAll("'", "''");
+        const psOut = execFileSync('powershell.exe', [
+          '-NoProfile', '-NonInteractive', '-Command',
+          `$env:PSModulePath=$PSHOME+'\\Modules';$p=@(Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction Stop | Where-Object { $_.ProcessId -ne ${process.pid} -and $_.CommandLine -and $_.CommandLine.IndexOf('${escaped}',[StringComparison]::OrdinalIgnoreCase) -ge 0 });$p.Count`
+        ], { windowsHide: true, encoding: 'utf8', timeout: 8000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+        const count = Number.parseInt(psOut, 10);
+        if (!Number.isFinite(count)) throw Error('INSTANCE_LOCK_UNREADABLE');
+        if (count > 0) throw Error('INSTANCE_BUSY');
+      } catch (e) {
+        if (e?.message === 'INSTANCE_BUSY') throw e;
+        throw Error('INSTANCE_LOCK_UNREADABLE');
+      }
     }
     unlinkSync(this.lockFile);
     this.recoveredFromInterrupted = true;
@@ -124,6 +145,7 @@ export class GeminiRunner {
   }
   setTarget(target) {
     this.assertStoppedForMutation();
+    clearValidatedRootCache();
     const next = createInstance(this.runtime, this.id, target);
     writeAtomicJson(this.targetFile, next);
     this.config = next;

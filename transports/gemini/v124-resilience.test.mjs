@@ -102,8 +102,90 @@ test('createCloudflareNamedSupervisor asyncPublicProbe returns connecting then r
     const after = sup.status();
     assert.equal(after.state, 'ready');
     assert.equal(after.verified, true);
+    assert.ok(after.lastVerifiedUtc);
+    assert.ok(after.lastProbeUtc);
+    assert.equal(after.lastFailureUtc, null);
     assert.ok(events.includes('tunnel-public-verified'));
     await sup.stop();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('probe failure updates lastProbeUtc and lastFailureUtc without changing lastVerifiedUtc', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'ldc-named-probe-ts-'));
+  try {
+    const runDir = join(root, 'inst', 'tunnel');
+    let shouldPass = true;
+    const fakeChild = Object.assign(new EventEmitter(), {
+      pid: 999993,
+      exitCode: null,
+      signalCode: null,
+      stdout: null,
+      stderr: null,
+      kill() { this.exitCode = 0; this.emit('exit', 0); }
+    });
+    const sup = createCloudflareNamedSupervisor({
+      issuer,
+      port: 18770,
+      binary: 'unused',
+      runDir,
+      token: 'C'.repeat(48),
+      spawnAgent: () => fakeChild,
+      verify: async () => shouldPass,
+      asyncPublicProbe: false
+    });
+    const okState = await sup.start();
+    assert.equal(okState.verified, true);
+    const verifiedTs = okState.lastVerifiedUtc;
+    assert.ok(verifiedTs);
+
+    shouldPass = false;
+    await sleep(15);
+    const rechecked = await sup.recheck();
+    assert.equal(rechecked, false);
+    const failState = sup.status();
+    assert.equal(failState.verified, false);
+    assert.equal(failState.lastVerifiedUtc, verifiedTs);
+    assert.ok(failState.lastFailureUtc);
+    assert.ok(failState.lastProbeUtc >= failState.lastFailureUtc);
+    await sup.stop();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('stopping during asyncPublicProbe does not transition to ready', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'ldc-named-stop-probe-'));
+  try {
+    const runDir = join(root, 'inst', 'tunnel');
+    let resolveProbe;
+    const probeGate = new Promise(r => { resolveProbe = r; });
+    const fakeChild = Object.assign(new EventEmitter(), {
+      pid: 999994,
+      exitCode: null,
+      signalCode: null,
+      stdout: null,
+      stderr: null,
+      kill() { this.exitCode = 0; this.emit('exit', 0); }
+    });
+    const sup = createCloudflareNamedSupervisor({
+      issuer,
+      port: 18770,
+      binary: 'unused',
+      runDir,
+      token: 'D'.repeat(48),
+      spawnAgent: () => fakeChild,
+      verify: async () => { await probeGate; return true; },
+      asyncPublicProbe: true
+    });
+    await sup.start();
+    await sup.stop();
+    resolveProbe();
+    await sleep(30);
+    const after = sup.status();
+    assert.equal(after.state, 'stopped');
+    assert.equal(after.verified, false);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

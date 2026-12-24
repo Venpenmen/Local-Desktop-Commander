@@ -56,7 +56,7 @@ function Get-LdcReleaseSpec {
             @{ path = 'docs/RELEASE-NOTES-v1.2.0.md'; sha256 = '6F79398DCD41D74F4FD1EA484D076E740F46ABC9A685C1175E47C8A486C00EDA' },
             @{ path = 'docs/RELEASE-NOTES-v1.2.1.md'; sha256 = 'AECD9C0138634FA88B4B8E4792C1DBE8E56D4BFBB1303856DD97377CA17FC61B' },
             @{ path = 'docs/RELEASE-NOTES-v1.2.2.md'; sha256 = '03AD21D0AA7F5E6BE9E529373807F5B74F01581E69E3C92C8804B50B57131F17' },
-            @{ path = 'docs/RELEASE-NOTES-v1.2.3.md'; sha256 = '3270EDC0C7C2CD01B987B94C2BEA499160DCE32768418A793D9460FB52F4D126' }
+            @{ path = 'docs/RELEASE-NOTES-v1.2.3.md'; sha256 = '0E56901DFD9604D154E675150C9F156A3AC1570A639D66E198D065C4D0FA754E' }
         )
     }
 }
@@ -154,12 +154,24 @@ function Test-LdcManifestSignature {
     if ([IO.File]::Exists($manifestPath)) {
         $manifest = [IO.File]::ReadAllText($manifestPath) | ConvertFrom-Json
         if ($manifest.PSObject.Properties['files'] -and $manifest.files) {
+            $registered = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
             foreach ($prop in $manifest.files.PSObject.Properties) {
                 $rel = [string]$prop.Name
+                $null = $registered.Add($rel)
                 $expectedHash = ([string]$prop.Value).ToLowerInvariant()
                 $filePath = Resolve-LdcSafeRelativePath $StageDir $rel
                 if (![IO.File]::Exists($filePath)) { throw ('MANIFEST_FILE_MISSING: ' + $rel) }
                 if ((Get-LdcFileSha256 $filePath) -cne $expectedHash) { throw ('MANIFEST_FILE_HASH_MISMATCH: ' + $rel) }
+            }
+            $stageRoot = [IO.Path]::GetFullPath($StageDir).TrimEnd([char]92)
+            $prefixLen = $stageRoot.Length + 1
+            foreach ($item in (Get-ChildItem -LiteralPath $stageRoot -File -Recurse -Force)) {
+                $rel = $item.FullName.Substring($prefixLen).Replace('\', '/')
+                if ($rel -in 'LDC-RELEASE-MANIFEST.json', 'LDC-RELEASE-MANIFEST.sig.json') { continue }
+                if ($rel -match '(?i)(^|/)node_modules(/|$)') { continue }
+                if (!$registered.Contains($rel)) {
+                    throw ('UNREGISTERED_MANIFEST_FILE: ' + $rel)
+                }
             }
         }
     }
@@ -234,10 +246,34 @@ function Set-LdcShortcuts {
 }
 
 function Remove-LdcShortcuts {
+    param([Parameter(Mandatory = $true)][string]$Target)
+    $norm = [IO.Path]::GetFullPath($Target).TrimEnd([char]92)
+    $expectedExe = Join-Path $norm 'GUI\LocalDC.Gui.exe'
+    $shell = New-Object -ComObject WScript.Shell
     $desktopLnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Local Desktop Commander.lnk'
-    if (Test-Path -LiteralPath $desktopLnk -PathType Leaf) { Remove-Item -LiteralPath $desktopLnk -Force -ErrorAction SilentlyContinue }
     $startDir = Join-Path ([Environment]::GetFolderPath('Programs')) 'Local Desktop Commander'
-    if (Test-Path -LiteralPath $startDir -PathType Container) { Remove-Item -LiteralPath $startDir -Recurse -Force -ErrorAction SilentlyContinue }
+    $startLnk = Join-Path $startDir 'Local Desktop Commander.lnk'
+    foreach ($lnkPath in @($desktopLnk, $startLnk)) {
+        if (!(Test-Path -LiteralPath $lnkPath -PathType Leaf)) { continue }
+        try {
+            $s = $shell.CreateShortcut($lnkPath)
+            $t = [string]$s.TargetPath
+            $a = [string]$s.Arguments
+            $matchesExe = ($t -and [string]::Equals([IO.Path]::GetFullPath($t), $expectedExe, [StringComparison]::OrdinalIgnoreCase))
+            $matchesRoot = ($a -and $a.IndexOf($norm, [StringComparison]::OrdinalIgnoreCase) -ge 0)
+            if ($matchesExe -or $matchesRoot) {
+                Remove-Item -LiteralPath $lnkPath -Force -ErrorAction SilentlyContinue
+                Write-Output ('SHORTCUT_REMOVED ' + $lnkPath)
+            } else {
+                Write-Output ('SHORTCUT_PRESERVED_OTHER_INSTANCE ' + $lnkPath)
+            }
+        } catch {
+            Write-Warning ('SHORTCUT_CHECK_FAILED: ' + $lnkPath)
+        }
+    }
+    if ((Test-Path -LiteralPath $startDir -PathType Container) -and @(Get-ChildItem -LiteralPath $startDir -Force -ErrorAction SilentlyContinue).Count -eq 0) {
+        Remove-Item -LiteralPath $startDir -Force -ErrorAction SilentlyContinue
+    }
 }
 
 function Invoke-LdcOfflineUpgrade {
@@ -481,8 +517,17 @@ function Invoke-LdcOfflineUpgrade {
                 Invoke-LdcManagementVerification $targetRoot (Resolve-LdcSafeRelativePath $backup 'verification.jsonl')
                 Assert-LdcUserStatePreserved $targetRoot $preserve
                 Save-Phase 'COMMITTED'
-                [IO.File]::Delete($journal)
-                if ([IO.Directory]::Exists($stage)) { [IO.Directory]::Delete($stage, $true) }
+                $changed = $false
+                try {
+                    if ([IO.File]::Exists($journal)) { [IO.File]::Delete($journal) }
+                } catch {
+                    Write-Warning ('POST_COMMIT_CLEANUP_WARNING: ' + $_)
+                }
+                try {
+                    if ([IO.Directory]::Exists($stage)) { [IO.Directory]::Delete($stage, $true) }
+                } catch {
+                    Write-Warning ('POST_COMMIT_CLEANUP_WARNING: ' + $_)
+                }
                 Write-Output ('B7_SOFTWARE_UPDATE_PASS files=' + $written + ' version=' + $releaseVersion)
             } catch {
                 if ($changed) {
@@ -518,9 +563,6 @@ function Invoke-LdcFreshInstall {
     Assert-LdcMaintPlainPath $zipPath
 
     if ((Test-Path -LiteralPath (Join-Path $targetRoot '.git'))) { throw 'REFUSE_GIT_WORKTREE' }
-    if ((Test-Path -LiteralPath $targetRoot -PathType Container) -and @(Get-ChildItem -LiteralPath $targetRoot -Force -ErrorAction SilentlyContinue).Count -gt 0) {
-        throw 'TARGET_NOT_EMPTY'
-    }
     if (!(Test-Path -LiteralPath $zipPath -PathType Leaf)) { throw 'PACKAGE_NOT_FOUND' }
     if ($ExpectedSha256 -and (Get-LdcFileSha256 $zipPath) -cne $ExpectedSha256.ToLowerInvariant()) { throw 'PACKAGE_SHA_MISMATCH' }
 
@@ -528,41 +570,112 @@ function Invoke-LdcFreshInstall {
     $ver = & $node.Source --version
     if ($LASTEXITCODE -ne 0 -or $ver -notmatch '^v(\d+)\.' -or [int]$Matches[1] -lt 20) { throw 'NODE_VERSION_UNSUPPORTED' }
 
-    $null = [IO.Directory]::CreateDirectory($targetRoot)
-    $pkg = Read-LdcValidatedZipEntries $zipPath $targetRoot
+    . (Join-Path $PSScriptRoot 'LDC-Installation.ps1')
+    $guard = Enter-LdcMaintenance $targetRoot
     try {
-        foreach ($row in $pkg.Entries) {
-            $dst = Resolve-LdcSafeRelativePath $targetRoot $row.rel
-            $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $dst))
-            [IO.Compression.ZipFileExtensions]::ExtractToFile($row.entry, $dst, $false)
+        $isRestore = $false
+        $targetExists = Test-Path -LiteralPath $targetRoot -PathType Container
+        $targetItems = if ($targetExists) { @(Get-ChildItem -LiteralPath $targetRoot -Force -ErrorAction SilentlyContinue) } else { @() }
+        if ($targetItems.Count -gt 0) {
+            $hasGui = Test-Path -LiteralPath (Join-Path $targetRoot 'GUI/LocalDC.Gui.exe') -PathType Leaf
+            $hasCli = Test-Path -LiteralPath (Join-Path $targetRoot 'management/LDC-CLI.ps1') -PathType Leaf
+            $hasLdcMarker = (Test-Path -LiteralPath (Join-Path $targetRoot 'management/versions.json')) -or
+                            (Test-Path -LiteralPath (Join-Path $targetRoot 'engine/allowed-root.txt')) -or
+                            (Test-Path -LiteralPath (Join-Path $targetRoot 'management/runtime')) -or
+                            (Test-Path -LiteralPath (Join-Path $targetRoot 'management/gemini.initialized')) -or
+                            (Test-Path -LiteralPath (Join-Path $targetRoot 'management/claude.initialized'))
+            if (!$hasGui -and !$hasCli -and $hasLdcMarker) {
+                $isRestore = $true
+            } else {
+                throw 'TARGET_NOT_EMPTY'
+            }
+        }
+
+        $preserve = if ($isRestore) { Get-LdcUserStateSnapshot $targetRoot } else { @{} }
+        $stage = Join-Path ([IO.Path]::GetTempPath()) ('ldc-install-stage-' + [guid]::NewGuid().ToString('N').Substring(0, 12))
+        Assert-LdcMaintPlainPath $stage
+        $null = [IO.Directory]::CreateDirectory($stage)
+        try {
+            $pkg = Read-LdcValidatedZipEntries $zipPath $stage
+            try {
+                foreach ($row in $pkg.Entries) {
+                    $dst = Resolve-LdcSafeRelativePath $stage $row.rel
+                    $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $dst))
+                    [IO.Compression.ZipFileExtensions]::ExtractToFile($row.entry, $dst, $false)
+                }
+            } finally {
+                $pkg.Archive.Dispose()
+            }
+
+            Test-LdcManifestSignature -StageDir $stage
+
+            $normProvs = @($Providers | ForEach-Object { $_.ToLowerInvariant().Trim() } | Where-Object { $_ })
+            $depsDirs = @('engine/upstream')
+            if (($normProvs -contains 'gemini') -or ($normProvs -contains 'claude') -or
+                ($isRestore -and ((Test-Path -LiteralPath (Join-Path $targetRoot 'management/gemini.initialized')) -or
+                                  (Test-Path -LiteralPath (Join-Path $targetRoot 'management/claude.initialized'))))) {
+                $depsDirs += 'transports/gemini'
+            }
+            if (!$SkipDependencyInstall) {
+                foreach ($d in $depsDirs) {
+                    Install-LdcModules (Resolve-LdcSafeRelativePath $stage $d)
+                }
+            }
+
+            $null = [IO.Directory]::CreateDirectory($targetRoot)
+            $stagePrefixLen = [IO.Path]::GetFullPath($stage).TrimEnd([char]92).Length + 1
+            foreach ($item in (Get-ChildItem -LiteralPath $stage -File -Recurse -Force)) {
+                $rel = $item.FullName.Substring($stagePrefixLen).Replace('\', '/')
+                if ($rel -match '(?i)(^|/)node_modules(/|$)') { continue }
+                $dst = Resolve-LdcSafeRelativePath $targetRoot $rel
+                $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $dst))
+                if ($isRestore -and [IO.File]::Exists($dst)) { continue }
+                [IO.File]::Copy($item.FullName, $dst, $true)
+            }
+            if (!$SkipDependencyInstall) {
+                foreach ($d in $depsDirs) {
+                    $srcNm = Join-Path $stage ($d + '/node_modules')
+                    $dstNm = Resolve-LdcSafeRelativePath $targetRoot ($d + '/node_modules')
+                    if ([IO.Directory]::Exists($srcNm)) {
+                        if ([IO.Directory]::Exists($dstNm)) {
+                            [IO.Directory]::Move($dstNm, ($dstNm + '.prev-' + [guid]::NewGuid().ToString('N').Substring(0, 8)))
+                        }
+                        [IO.Directory]::Move($srcNm, $dstNm)
+                    }
+                }
+            }
+
+            $regSrc = Join-Path $targetRoot 'management/versions.example.json'
+            $regDst = Join-Path $targetRoot 'management/versions.json'
+            if (!(Test-Path -LiteralPath $regDst) -and (Test-Path -LiteralPath $regSrc)) {
+                [IO.File]::Copy($regSrc, $regDst, $false)
+            }
+            $null = [IO.Directory]::CreateDirectory((Join-Path $targetRoot 'engine/workspace'))
+
+            if ($normProvs -contains 'gemini') { [IO.File]::WriteAllText((Join-Path $targetRoot 'management/gemini.initialized'), '1') }
+            if ($normProvs -contains 'claude') { [IO.File]::WriteAllText((Join-Path $targetRoot 'management/claude.initialized'), '1') }
+
+            if ($isRestore) {
+                Assert-LdcUserStatePreserved $targetRoot $preserve
+            }
+
+            if ($CreateDesktopShortcut -or $CreateStartMenuShortcut) {
+                Set-LdcShortcuts -Target $targetRoot -Desktop:$CreateDesktopShortcut -StartMenu:$CreateStartMenuShortcut
+            }
+            if ($isRestore) {
+                Write-Output ('LDC_RESTORE_INSTALL_PASS target=' + $targetRoot)
+            } else {
+                Write-Output ('LDC_FRESH_INSTALL_PASS target=' + $targetRoot)
+            }
+        } finally {
+            if ([IO.Directory]::Exists($stage)) {
+                try { [IO.Directory]::Delete($stage, $true) } catch { }
+            }
         }
     } finally {
-        $pkg.Archive.Dispose()
+        $guard.ReleaseMutex()
+        $guard.Dispose()
     }
-
-    Test-LdcManifestSignature -StageDir $targetRoot
-    $regSrc = Join-Path $targetRoot 'management/versions.example.json'
-    $regDst = Join-Path $targetRoot 'management/versions.json'
-    if (!(Test-Path -LiteralPath $regDst) -and (Test-Path -LiteralPath $regSrc)) {
-        [IO.File]::Copy($regSrc, $regDst, $false)
-    }
-    $null = [IO.Directory]::CreateDirectory((Join-Path $targetRoot 'engine/workspace'))
-
-    $normProvs = @($Providers | ForEach-Object { $_.ToLowerInvariant().Trim() } | Where-Object { $_ })
-    if (!$SkipDependencyInstall) {
-        . (Join-Path $targetRoot 'management/LDC-Installation.ps1')
-        Install-LdcModules (Join-Path $targetRoot 'engine/upstream')
-        if (($normProvs -contains 'gemini') -or ($normProvs -contains 'claude')) {
-            Install-LdcModules (Join-Path $targetRoot 'transports/gemini')
-        }
-    }
-    if ($normProvs -contains 'gemini') { [IO.File]::WriteAllText((Join-Path $targetRoot 'management/gemini.initialized'), '1') }
-    if ($normProvs -contains 'claude') { [IO.File]::WriteAllText((Join-Path $targetRoot 'management/claude.initialized'), '1') }
-
-    if ($CreateDesktopShortcut -or $CreateStartMenuShortcut) {
-        Set-LdcShortcuts -Target $targetRoot -Desktop:$CreateDesktopShortcut -StartMenu:$CreateStartMenuShortcut
-    }
-    Write-Output ('LDC_FRESH_INSTALL_PASS target=' + $targetRoot)
 }
 
 function Invoke-LdcRepairInstall {
@@ -618,29 +731,73 @@ function Invoke-LdcSafeUninstall {
         Write-Output 'UNINSTALL_CANCELLED'
         return
     }
-    Assert-LdcInstallStopped $targetRoot
-    Remove-LdcShortcuts
-    if ($FullClean) {
-        [IO.Directory]::Delete($targetRoot, $true)
-        Write-Output ('LDC_UNINSTALL_FULL_PASS target=' + $targetRoot)
-        return
+    . (Join-Path $PSScriptRoot 'LDC-Installation.ps1')
+    $guard = Enter-LdcMaintenance $targetRoot
+    try {
+        Assert-LdcInstallStopped $targetRoot
+        Remove-LdcShortcuts -Target $targetRoot
+        if ($FullClean) {
+            [IO.Directory]::Delete($targetRoot, $true)
+            Write-Output ('LDC_UNINSTALL_FULL_PASS target=' + $targetRoot)
+            return
+        }
+        # KeepConfig: remove ONLY manifest-verified managed files; preserve user configs, modified files, and unregistered files.
+        $preservedModified = 0
+        $manifestPath = Join-Path $targetRoot 'LDC-RELEASE-MANIFEST.json'
+        $manifest = $null
+        if ([IO.File]::Exists($manifestPath)) {
+            try { $manifest = [IO.File]::ReadAllText($manifestPath) | ConvertFrom-Json } catch { $manifest = $null }
+        }
+        $touchedDirs = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+        if ($manifest -and $manifest.PSObject.Properties['files'] -and $manifest.files) {
+            foreach ($prop in $manifest.files.PSObject.Properties) {
+                $rel = [string]$prop.Name
+                $expectedHash = ([string]$prop.Value).ToLowerInvariant()
+                $abs = Resolve-LdcSafeRelativePath $targetRoot $rel
+                if (![IO.File]::Exists($abs)) { continue }
+                if ((Get-LdcFileSha256 $abs) -cne $expectedHash) {
+                    $preservedModified++
+                    Write-Output ('PRESERVED_MODIFIED_FILE ' + $rel)
+                    continue
+                }
+                [IO.File]::Delete($abs)
+                $parent = Split-Path -Parent $abs
+                while ($parent -and $parent.Length -gt $targetRoot.Length) {
+                    $null = $touchedDirs.Add($parent)
+                    $parent = Split-Path -Parent $parent
+                }
+            }
+        } else {
+            foreach ($fileRel in @('GUI/LocalDC.Gui.exe', 'management/LDC-CLI.ps1', 'engine/stdio.mjs', 'engine/LocalDC.ps1')) {
+                $p = Join-Path $targetRoot $fileRel
+                if (Test-Path -LiteralPath $p -PathType Leaf) { [IO.File]::Delete($p) }
+            }
+        }
+        foreach ($mf in @('LDC-RELEASE-MANIFEST.json', 'LDC-RELEASE-MANIFEST.sig.json', 'B7-RC-MANIFEST.json')) {
+            $p = Join-Path $targetRoot $mf
+            if ([IO.File]::Exists($p)) { [IO.File]::Delete($p) }
+        }
+        foreach ($nmRel in @('engine/upstream/node_modules', 'transports/gemini/node_modules')) {
+            $nm = Join-Path $targetRoot $nmRel
+            if ([IO.Directory]::Exists($nm)) {
+                Assert-LdcMaintPlainPath $nm
+                [IO.Directory]::Delete($nm, $true)
+                $parent = Split-Path -Parent $nm
+                while ($parent -and $parent.Length -gt $targetRoot.Length) {
+                    $null = $touchedDirs.Add($parent)
+                    $parent = Split-Path -Parent $parent
+                }
+            }
+        }
+        # Only remove managed directories that are completely empty (never delete unregistered user files).
+        foreach ($dir in ($touchedDirs | Sort-Object -Property Length -Descending)) {
+            if ([IO.Directory]::Exists($dir) -and @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue).Count -eq 0) {
+                [IO.Directory]::Delete($dir, $false)
+            }
+        }
+        Write-Output ('LDC_UNINSTALL_KEEP_CONFIG_PASS target=' + $targetRoot + ' preservedModified=' + $preservedModified)
+    } finally {
+        $guard.ReleaseMutex()
+        $guard.Dispose()
     }
-    # KeepConfig: remove managed program files/dirs while preserving user configs, runtime, and credentials.
-    foreach ($dirRel in @('GUI', 'engine/upstream', 'engine/ripgrep', 'transports', 'scripts', 'docs')) {
-        $p = Join-Path $targetRoot $dirRel
-        if (Test-Path -LiteralPath $p -PathType Container) { [IO.Directory]::Delete($p, $true) }
-    }
-    foreach ($file in (Get-ChildItem -LiteralPath (Join-Path $targetRoot 'management') -File -ErrorAction SilentlyContinue |
-        Where-Object { $_.Extension -in '.ps1', '.mjs', '.pem' -or $_.Name -eq 'versions.example.json' })) {
-        [IO.File]::Delete($file.FullName)
-    }
-    foreach ($file in (Get-ChildItem -LiteralPath $targetRoot -File -ErrorAction SilentlyContinue |
-        Where-Object { $_.Extension -in '.cmd', '.md' -or $_.Name -in 'LICENSE', 'LDC-RELEASE-MANIFEST.json', 'LDC-RELEASE-MANIFEST.sig.json', 'B7-RC-MANIFEST.json' })) {
-        [IO.File]::Delete($file.FullName)
-    }
-    foreach ($fileRel in @('engine/stdio.mjs', 'engine/LocalDC.ps1', 'engine/ripgrep-LICENSE')) {
-        $p = Join-Path $targetRoot $fileRel
-        if (Test-Path -LiteralPath $p -PathType Leaf) { [IO.File]::Delete($p) }
-    }
-    Write-Output ('LDC_UNINSTALL_KEEP_CONFIG_PASS target=' + $targetRoot)
 }

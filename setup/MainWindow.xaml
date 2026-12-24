@@ -42,8 +42,9 @@
                             <Button Grid.Column="1" Content="选择 ZIP..." Width="78" Margin="8,0,0,0" Click="BrowseInstallZip_Click"/>
                         </Grid>
 
-                        <TextBlock Text="期望 SHA-256（可选，推荐从官方 Release 页面粘贴）" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                        <TextBox x:Name="InstallShaBox" Height="28" VerticalContentAlignment="Center" Padding="6,0" Margin="0,0,0,10"/>
+                        <TextBlock Text="可信 SHA-256（必填，校验通过后才会解压或执行包内维护脚本）" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                        <TextBox x:Name="InstallShaBox" Height="28" VerticalContentAlignment="Center" Padding="6,0" Margin="0,0,0,6"/>
+                        <TextBlock Text="支持在「保留配置卸载」后的目录中自动恢复安装（不覆盖现有配置与凭据）。" FontSize="11" Foreground="#9CA3AF" Margin="0,0,0,10"/>
 
                         <TextBlock Text="要初始化的通道" FontWeight="SemiBold" Margin="0,0,0,4"/>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
@@ -58,7 +59,7 @@
                             <CheckBox x:Name="StartMenuShortcutCheck" Content="创建开始菜单快捷方式" IsChecked="True" Foreground="#EAECEF"/>
                         </StackPanel>
 
-                        <Button x:Name="FreshInstallBtn" Content="开始全新安装" Height="34" Background="#2563EB" Foreground="White" FontWeight="SemiBold" Click="FreshInstall_Click"/>
+                        <Button x:Name="FreshInstallBtn" Content="开始安装 / 恢复安装" Height="34" Background="#2563EB" Foreground="White" FontWeight="SemiBold" Click="FreshInstall_Click"/>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

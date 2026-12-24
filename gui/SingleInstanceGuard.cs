@@ -111,7 +111,7 @@ internal sealed class SingleInstanceGuard : IDisposable
                         // Access denied or exited; fall back to title prefix match.
                     }
 
-                    if (!sameBinary && !proc.MainWindowTitle.StartsWith("Local Desktop Commander", StringComparison.OrdinalIgnoreCase))
+                    if (!sameBinary)
                         continue;
 
                     ShowWindow(hwnd, SwRestore);

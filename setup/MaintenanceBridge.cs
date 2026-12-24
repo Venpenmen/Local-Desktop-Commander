@@ -1,16 +1,44 @@
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace LocalDC.Setup;
 
 internal static class MaintenanceBridge
 {
+    public static bool IsValidSha256(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Length != 64) return false;
+        foreach (var ch in value)
+        {
+            var hex = (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
+            if (!hex) return false;
+        }
+        return true;
+    }
+
+    public static void VerifyZipSha256(string zipPath, string expectedSha256)
+    {
+        if (!File.Exists(zipPath)) throw new FileNotFoundException("发行包 ZIP 不存在。", zipPath);
+        if (!IsValidSha256(expectedSha256))
+            throw new InvalidDataException("期望的 SHA-256 必须是 64 位十六进制字符串。");
+
+        using var stream = File.OpenRead(zipPath);
+        var actualHex = Convert.ToHexString(SHA256.HashData(stream));
+        if (!string.Equals(actualHex, expectedSha256.Trim(), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"PACKAGE_SHA_MISMATCH：发行包 SHA-256 校验失败，拒绝解压或执行包内任何代码。");
+    }
+
     public static async Task<int> RunScriptAsync(string scriptBody, Action<string> onOutput, CancellationToken ct = default)
     {
         var tempScript = Path.Combine(Path.GetTempPath(), $"ldc-setup-{Guid.NewGuid():N}.ps1");
-        await File.WriteAllTextAsync(tempScript, scriptBody, new UTF8Encoding(true), ct);
+        using (var fs = new FileStream(tempScript, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        using (var writer = new StreamWriter(fs, new UTF8Encoding(true)))
+        {
+            await writer.WriteAsync(scriptBody.AsMemory(), ct);
+        }
         try
         {
             var psExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
@@ -40,23 +68,33 @@ internal static class MaintenanceBridge
         }
     }
 
-    public static string? ExtractMaintenanceScriptFromZip(string zipPath, out string? tempDir)
+    /// <summary>
+    /// Verifies the package SHA-256 BEFORE opening the archive or extracting any maintenance code.
+    /// </summary>
+    public static string? ExtractMaintenanceScriptFromZip(string zipPath, string expectedSha256, out string? tempDir)
     {
         tempDir = null;
-        if (!File.Exists(zipPath)) return null;
+        VerifyZipSha256(zipPath, expectedSha256);
+
         using var zip = ZipFile.OpenRead(zipPath);
         var maintEntry = zip.GetEntry("management/LDC-Maintenance.ps1") ?? zip.GetEntry("management\\LDC-Maintenance.ps1");
         if (maintEntry is null) return null;
 
         tempDir = Path.Combine(Path.GetTempPath(), $"ldc-maint-{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempDir);
+        var tempRootPrefix = Path.GetFullPath(tempDir).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
         foreach (var rel in new[] { "management/LDC-Maintenance.ps1", "management/LDC-Installation.ps1", "management/LDC-Verify.ps1", "management/release-signature.mjs" })
         {
             var entry = zip.GetEntry(rel) ?? zip.GetEntry(rel.Replace('/', '\\'));
             if (entry is null) continue;
-            var dst = Path.Combine(tempDir, rel.Replace('/', Path.DirectorySeparatorChar));
+            var normalized = entry.FullName.Replace('\\', '/');
+            if (normalized.Contains("..") || Path.IsPathRooted(normalized))
+                throw new InvalidDataException($"UNSAFE_ZIP_PATH: {entry.FullName}");
+            var dst = Path.GetFullPath(Path.Combine(tempDir, rel.Replace('/', Path.DirectorySeparatorChar)));
+            if (!dst.StartsWith(tempRootPrefix, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"PATH_ESCAPE: {entry.FullName}");
             Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
-            entry.ExtractToFile(dst, true);
+            entry.ExtractToFile(dst, false);
         }
         return Path.Combine(tempDir, "management", "LDC-Maintenance.ps1");
     }

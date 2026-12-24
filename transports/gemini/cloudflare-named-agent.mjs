@@ -43,8 +43,17 @@ function processInfoBatch(pids){
   }catch{}
   return map;
 }
-function processInfo(pid){
-  return processInfoBatch([pid]).get(pid)??null;
+function isProcessCommandLineAlive(exeName, needle, excludePid = 0) {
+  try {
+    const safeExe = quote(exeName);
+    const safeNeedle = quote(needle);
+    const out = ps(`$p=@(Get-CimInstance Win32_Process -Filter "Name='${safeExe}'" -ErrorAction Stop | Where-Object { $_.ProcessId -ne ${excludePid} -and $_.CommandLine -and $_.CommandLine.IndexOf('${safeNeedle}',[StringComparison]::OrdinalIgnoreCase) -ge 0 });$p.Count`, 8000);
+    const count = Number.parseInt(out, 10);
+    if (!Number.isFinite(count)) return 'unknown';
+    return count > 0 ? 'alive' : 'dead';
+  } catch {
+    return 'unknown';
+  }
 }
 function sameProcess(pid,creationTime,exe){
   const actual=processInfo(pid);
@@ -146,10 +155,10 @@ export function createCloudflareNamedSupervisor({
   const ownerFile=join(owners,createHash('sha256').update(origin).digest('hex')+'.json');
   const tokenFile=join(runDir,'cloudflare-named-token.tmp');
   const privateOwnerFile=join(runDir,'cloudflare-named-owner.json');
-  let child=null,stopped=true,phase='stopped',verified=false,lastVerifiedUtc=null;
+  let child=null,stopped=true,phase='stopped',verified=false,lastVerifiedUtc=null,lastProbeUtc=null,lastFailureUtc=null;
   let lastError=null,retryAtUtc=null,attempt=0,ownerNonce=null,monitor=null,retry=null,generation=0;
   const status=()=>({state:phase,origin,verified,pid:childAlive(child)?child.pid:null,
-    lastVerifiedUtc,lastError,retryAtUtc,attempt});
+    lastVerifiedUtc,lastProbeUtc,lastFailureUtc,lastError,retryAtUtc,attempt});
   const event=code=>{try{onEvent({event:code});}catch{}};
   const cleanupFile=file=>{try{if(existsSync(file)&&!lstatSync(file).isSymbolicLink())unlinkSync(file);}catch{}};
   function cleanClocks(){if(monitor)clearInterval(monitor);if(retry)clearTimeout(retry);monitor=null;retry=null;}
@@ -171,7 +180,14 @@ export function createCloudflareNamedSupervisor({
   function isCorruptAllZeroFile(file){
     if(!existsSync(file))return false;
     if(lstatSync(file).isSymbolicLink())throw Error('NAMED_OWNER_SYMLINK');
-    return isAllZeroBuffer(readFileSync(file));
+    const st=statSync(file);
+    const raw=readFileSync(file);
+    if(raw.length===0){
+      if(Date.now()-st.mtimeMs<2000)return false;
+      const recheck=readFileSync(file);
+      return recheck.length===0;
+    }
+    return isAllZeroBuffer(raw,false);
   }
   function acquireOwner(){
     // Never steal a live child's Tunnel. Recovered process is deliberately not killed.
@@ -180,17 +196,27 @@ export function createCloudflareNamedSupervisor({
       let recoveredZero=false;
       try{
         if(lstatSync(ownerFile).isSymbolicLink())throw Error('NAMED_OWNER_SYMLINK');
+        const ownerSt=statSync(ownerFile);
         const raw=readFileSync(ownerFile);
-        if(isAllZeroBuffer(raw)){
+        const isZero=raw.length>0?isAllZeroBuffer(raw,false):(Date.now()-ownerSt.mtimeMs>=2000&&readFileSync(ownerFile).length===0);
+        if(isZero){
+          let hasEvidence=false;
           let localCheck=null;
-          try{
-            if(existsSync(privateOwnerFile)&&!lstatSync(privateOwnerFile).isSymbolicLink()){
-              const localRaw=readFileSync(privateOwnerFile);
-              if(!isAllZeroBuffer(localRaw))localCheck=JSON.parse(localRaw.toString('utf8'));
+          if(existsSync(privateOwnerFile)){
+            if(lstatSync(privateOwnerFile).isSymbolicLink())throw Error('NAMED_OWNER_SYMLINK');
+            const localRaw=readFileSync(privateOwnerFile);
+            if(!isAllZeroBuffer(localRaw,false)&&localRaw.length>0){
+              try{localCheck=JSON.parse(localRaw.toString('utf8'));hasEvidence=true;}
+              catch{throw Error('NAMED_OWNER_UNREADABLE');}
             }
-          }catch{}
+          }
           if(localCheck?.childPid&&!definitelyDead(localCheck.childPid))
             throw Error('NAMED_ORPHAN_PROCESS_REQUIRES_MANUAL_RECOVERY');
+          if(!hasEvidence){
+            const liveState=spawnAgent?'dead':isProcessCommandLineAlive('cloudflared.exe',runDir,process.pid);
+            if(liveState==='alive')throw Error('NAMED_ORPHAN_PROCESS_REQUIRES_MANUAL_RECOVERY');
+            if(liveState!=='dead')throw Error('NAMED_OWNER_UNREADABLE');
+          }
           cleanupFile(privateOwnerFile);cleanupFile(tokenFile);
           unlinkSync(ownerFile);
           recoveredZero=true;
@@ -199,7 +225,7 @@ export function createCloudflareNamedSupervisor({
           old=JSON.parse(raw.toString('utf8'));
         }
       }catch(e){
-        if(['NAMED_OWNER_SYMLINK','NAMED_ORPHAN_PROCESS_REQUIRES_MANUAL_RECOVERY'].includes(e?.message))throw e;
+        if(['NAMED_OWNER_SYMLINK','NAMED_ORPHAN_PROCESS_REQUIRES_MANUAL_RECOVERY','NAMED_OWNER_UNREADABLE'].includes(e?.message))throw e;
         throw Error('NAMED_OWNER_UNREADABLE');
       }
       if(!recoveredZero){
@@ -259,7 +285,9 @@ export function createCloudflareNamedSupervisor({
     let success=false;
     try{success=Boolean(await verify(origin));}catch{}
     if(stopped||child!==checking||!childAlive(checking))return false;
-    verified=success;lastVerifiedUtc=new Date().toISOString();
+    const nowUtc=new Date().toISOString();
+    verified=success;lastProbeUtc=nowUtc;
+    if(success){lastVerifiedUtc=nowUtc;}else{lastFailureUtc=nowUtc;}
     phase=success?'ready':'degraded';event(success?'tunnel-public-verified':'tunnel-public-unverified');
     return success;
   }

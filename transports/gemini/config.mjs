@@ -23,13 +23,17 @@ const configHash = value => createHash('sha256').update(JSON.stringify(value)).d
 
 const validatedRoots = new Map();
 
-export function isAllZeroBuffer(buf) {
+export function isAllZeroBuffer(buf, allowEmpty = false) {
   if (!Buffer.isBuffer(buf)) return false;
-  if (buf.length === 0) return true;
+  if (buf.length === 0) return allowEmpty;
   for (let i = 0; i < buf.length; i++) {
     if (buf[i] !== 0) return false;
   }
   return true;
+}
+
+export function clearValidatedRootCache() {
+  validatedRoots.clear();
 }
 
 export function validateRoot(path) {
