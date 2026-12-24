@@ -77,6 +77,7 @@ v1.2.2（Multi-Client Integration & Usability）计划分三个里程碑推进�
 - **启动管道与三端启动体验**：`ManagementClient.cs` 补齐 `claude.start` / `claude.restart` 的退出等待逻辑；「一键启动全部」自动跳过未初始化或未配置公网 Issuer 的通道；共享错误文案去硬编码化。
 - **统一维护核心与可信签名**：新增 `management/LDC-Maintenance.ps1` 与零依赖 `management/release-signature.mjs`（Ed25519）；`Update-LDC-GUI.ps1` 复用统一核心；`LDC-RELEASE-MANIFEST.json` 内嵌逐文件 SHA-256 `files` 映射。
 - **图形化安装与维护向导**：新增 `setup/`（`LocalDC-Setup.exe`，支持全新安装、修复/增配、离线升级与安全卸载）。
+- **启动提速与断电锁文件自愈**：`verifyNamedPublic` 并发探针、双 PID `Win32_Process` 批查、`validateRoot` 缓存、`cloudflared` 验签缓存、`cloudflare-named` 两阶段就绪（`asyncPublicProbe: true`）；关键文件落盘补 `fsyncSync`，全零锁/临时文件在确认无存活进程后自愈并记 `recovered-corrupt-lock`，全零 `oauth-state.dpapi` 明确报 `OAUTH_STATE_CORRUPTED`。
 - **保持双隧道独立隔离**：Gemini 与 Claude 继续各自使用独立 Cloudflare Named Tunnel、子域名、DPAPI 凭据与授权根。
 
 ### v1.2.1 N1 验收补充

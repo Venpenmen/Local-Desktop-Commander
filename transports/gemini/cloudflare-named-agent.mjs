@@ -1,11 +1,12 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
-  closeSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync,
-  realpathSync, unlinkSync, writeFileSync
+  closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync,
+  realpathSync, statSync, unlinkSync, writeFileSync
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { isAllZeroBuffer, writeAtomicSync } from './config.mjs';
 import { validatePublicOrigin } from './tunnel-contract.mjs';
 import { verifyPublicMcp } from './ngrok-agent.mjs';
 
@@ -27,12 +28,23 @@ function safeDirectory(dir){
   if(lstatSync(dir).isSymbolicLink()||realpathSync.native(dir).toLowerCase()!==resolve(dir).toLowerCase())
     throw Error('UNSAFE_TUNNEL_RUN_DIRECTORY');
 }
-function processInfo(pid){
-  if(!Number.isInteger(pid)||pid<1)return null;
+function processInfoBatch(pids){
+  const valid=[...new Set(pids.filter(pid=>Number.isInteger(pid)&&pid>0))];
+  const map=new Map();
+  if(!valid.length)return map;
   try{
-    const result=ps(`$p=Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}' -ErrorAction SilentlyContinue;if($p){$p|Select-Object ProcessId,CreationDate,ExecutablePath|ConvertTo-Json -Compress}`,8000);
-    return result?JSON.parse(result):null;
-  }catch{return null;}
+    const filter=valid.map(pid=>`ProcessId=${pid}`).join(' OR ');
+    const result=ps(`$p=@(Get-CimInstance Win32_Process -Filter '${filter}' -ErrorAction SilentlyContinue|Select-Object ProcessId,CreationDate,ExecutablePath);ConvertTo-Json -InputObject $p -Compress`,8000);
+    if(!result)return map;
+    const parsed=JSON.parse(result);
+    for(const item of (Array.isArray(parsed)?parsed:[parsed])){
+      if(item&&Number.isInteger(item.ProcessId))map.set(item.ProcessId,item);
+    }
+  }catch{}
+  return map;
+}
+function processInfo(pid){
+  return processInfoBatch([pid]).get(pid)??null;
 }
 function sameProcess(pid,creationTime,exe){
   const actual=processInfo(pid);
@@ -49,12 +61,25 @@ function definitelyDead(pid){
 export function verifyCloudflaredBinary(binary,expectedSha256=verifiedCloudflaredSha256){
   if(!binary||!existsSync(binary))throw Error('CLOUDFLARED_BINARY_MISSING');
   const file=realpathSync.native(binary);
-  const digest=createHash('sha256').update(readFileSync(file)).digest('hex');
-  if(expectedSha256&&digest.toLowerCase()!==expectedSha256.toLowerCase())
+  const st=statSync(file);
+  const digest=createHash('sha256').update(readFileSync(file)).digest('hex').toLowerCase();
+  if(expectedSha256&&digest!==expectedSha256.toLowerCase())
     throw Error('CLOUDFLARED_BINARY_HASH_MISMATCH');
+  const cacheFile=join(dirname(file),'.cloudflared-sig-cache.json');
+  try{
+    if(existsSync(cacheFile)&&!lstatSync(cacheFile).isSymbolicLink()){
+      const cached=JSON.parse(readFileSync(cacheFile,'utf8'));
+      if(cached?.path===file.toLowerCase()&&cached?.sha256===digest&&cached?.mtimeMs===st.mtimeMs&&cached?.size===st.size){
+        return file;
+      }
+    }
+  }catch{}
   try{
     ps(`$s=Get-AuthenticodeSignature -LiteralPath '${quote(file)}';if($s.Status -ne 'Valid' -or $s.SignerCertificate.Subject -notmatch '(?i)Cloudflare'){exit 1}`);
   }catch{throw Error('CLOUDFLARED_BINARY_SIGNATURE_INVALID');}
+  try{
+    writeAtomicSync(cacheFile,JSON.stringify({path:file.toLowerCase(),sha256:digest,mtimeMs:st.mtimeMs,size:st.size}),'utf8');
+  }catch{}
   return file;
 }
 /** Only the current Windows account and SYSTEM may read the transient plaintext file. */
@@ -79,24 +104,34 @@ export async function verifyNamedPublic(issuer,{fetcher:request=fetch}={}){
     }
   }
   try{
-    const metadata=await fetcher(issuer+'/.well-known/oauth-authorization-server',{
-      redirect:'manual'});
-    if(metadata.status!==200||!String(metadata.headers.get('content-type')).includes('json'))return false;
-    const auth=await metadata.json();
-    if(auth.issuer!==issuer+'/')return false;
-    if(!await verifyPublicMcp(issuer,{fetcher}))return false;
-    const denied=await fetcher(issuer+'/mcp',{method:'POST',redirect:'manual',
-      headers:{'Content-Type':'application/json','Accept':'application/json, text/event-stream'},
-      body:JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',
-        params:{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'ldc-named-preflight',version:'1'}}})});
-    return denied.status===401&&/\bbearer\b/i.test(String(denied.headers.get('www-authenticate')));
+    const checkMetadata=async()=>{
+      const metadata=await fetcher(issuer+'/.well-known/oauth-authorization-server',{
+        redirect:'manual'});
+      if(metadata.status!==200||!String(metadata.headers.get('content-type')).includes('json'))return false;
+      const auth=await metadata.json();
+      return auth.issuer===issuer+'/';
+    };
+    const checkMcpUnauthorized=async()=>{
+      const denied=await fetcher(issuer+'/mcp',{method:'POST',redirect:'manual',
+        headers:{'Content-Type':'application/json','Accept':'application/json, text/event-stream'},
+        body:JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',
+          params:{protocolVersion:'2025-03-26',capabilities:{},clientInfo:{name:'ldc-named-preflight',version:'1'}}})});
+      return denied.status===401&&/\bbearer\b/i.test(String(denied.headers.get('www-authenticate')));
+    };
+    const [metaOk,resourceOk,mcpOk]=await Promise.all([
+      checkMetadata().catch(()=>false),
+      verifyPublicMcp(issuer,{fetcher}).catch(()=>false),
+      checkMcpUnauthorized().catch(()=>false)
+    ]);
+    return Boolean(metaOk&&resourceOk&&mcpOk);
   }catch{return false;}
 }
 /** Per-user runtime lock is shared by all instances below the same runtime root. */
 export function createCloudflareNamedSupervisor({
   issuer,port,binary,runDir,token,spawnAgent,verify=verifyNamedPublic,
   onEvent=()=>{},onLost=()=>{},startupTimeout=30000,monitorInterval=60000,
-  backoffs=[20000,60000,180000],expectedSha256=verifiedCloudflaredSha256
+  backoffs=[20000,60000,180000],expectedSha256=verifiedCloudflaredSha256,
+  asyncPublicProbe=false
 }={}){
   const origin=validatePublicOrigin(issuer);
   if(!Number.isInteger(port)||port<1||port>65535)throw Error('INVALID_TUNNEL_LOCAL_PORT');
@@ -120,43 +155,84 @@ export function createCloudflareNamedSupervisor({
   function cleanClocks(){if(monitor)clearInterval(monitor);if(retry)clearTimeout(retry);monitor=null;retry=null;}
   function saveOwner(){
     if(!ownerNonce)return;
-    const info=child?.pid?processInfo(child.pid):null;
+    const pids=child?.pid?[process.pid,child.pid]:[process.pid];
+    const infoMap=processInfoBatch(pids);
+    const info=child?.pid?infoMap.get(child.pid)??null:null;
     if(child?.pid&&!info&&!spawnAgent)throw Error('NAMED_PROCESS_OWNERSHIP_UNVERIFIED');
     const record={issuer:origin,nonce:ownerNonce,controllerPid:process.pid,
-      controllerCreationTime:processInfo(process.pid)?.CreationDate??null,
+      controllerCreationTime:infoMap.get(process.pid)?.CreationDate??null,
       childPid:child?.pid??null,childCreationTime:info?.CreationDate??null,
       executable:executable??null};
     if(existsSync(privateOwnerFile)&&lstatSync(privateOwnerFile).isSymbolicLink())
       throw Error('NAMED_OWNER_SYMLINK');
-    writeFileSync(privateOwnerFile,JSON.stringify(record));
+    writeAtomicSync(privateOwnerFile,JSON.stringify(record),'utf8');
     // The shared lock stays immutable after its atomic creation.
+  }
+  function isCorruptAllZeroFile(file){
+    if(!existsSync(file))return false;
+    if(lstatSync(file).isSymbolicLink())throw Error('NAMED_OWNER_SYMLINK');
+    return isAllZeroBuffer(readFileSync(file));
   }
   function acquireOwner(){
     // Never steal a live child's Tunnel. Recovered process is deliberately not killed.
     if(existsSync(ownerFile)){
       let old;
+      let recoveredZero=false;
       try{
         if(lstatSync(ownerFile).isSymbolicLink())throw Error('NAMED_OWNER_SYMLINK');
-        old=JSON.parse(readFileSync(ownerFile,'utf8'));
-      }catch{throw Error('NAMED_OWNER_UNREADABLE');}
-      if(old.issuer!==origin)throw Error('NAMED_OWNER_MISMATCH');
-      let local=null;
-      try{
-        if(existsSync(privateOwnerFile)&&lstatSync(privateOwnerFile).isSymbolicLink())
-          throw Error('NAMED_OWNER_SYMLINK');
-        local=JSON.parse(readFileSync(privateOwnerFile,'utf8'));
-      }catch(e){if(e.message==='NAMED_OWNER_SYMLINK')throw e;}
-      if(local?.childPid&&!definitelyDead(local.childPid))
-        throw Error('NAMED_ORPHAN_PROCESS_REQUIRES_MANUAL_RECOVERY');
-      if(!definitelyDead(old.controllerPid))
-        throw Error('NAMED_TUNNEL_ALREADY_OWNED');
-      cleanupFile(privateOwnerFile);cleanupFile(tokenFile);
-      unlinkSync(ownerFile);
+        const raw=readFileSync(ownerFile);
+        if(isAllZeroBuffer(raw)){
+          let localCheck=null;
+          try{
+            if(existsSync(privateOwnerFile)&&!lstatSync(privateOwnerFile).isSymbolicLink()){
+              const localRaw=readFileSync(privateOwnerFile);
+              if(!isAllZeroBuffer(localRaw))localCheck=JSON.parse(localRaw.toString('utf8'));
+            }
+          }catch{}
+          if(localCheck?.childPid&&!definitelyDead(localCheck.childPid))
+            throw Error('NAMED_ORPHAN_PROCESS_REQUIRES_MANUAL_RECOVERY');
+          cleanupFile(privateOwnerFile);cleanupFile(tokenFile);
+          unlinkSync(ownerFile);
+          recoveredZero=true;
+          event('recovered-corrupt-lock');
+        }else{
+          old=JSON.parse(raw.toString('utf8'));
+        }
+      }catch(e){
+        if(['NAMED_OWNER_SYMLINK','NAMED_ORPHAN_PROCESS_REQUIRES_MANUAL_RECOVERY'].includes(e?.message))throw e;
+        throw Error('NAMED_OWNER_UNREADABLE');
+      }
+      if(!recoveredZero){
+        if(old.issuer!==origin)throw Error('NAMED_OWNER_MISMATCH');
+        let local=null;
+        try{
+          if(existsSync(privateOwnerFile)&&lstatSync(privateOwnerFile).isSymbolicLink())
+            throw Error('NAMED_OWNER_SYMLINK');
+          if(existsSync(privateOwnerFile)){
+            const localRaw=readFileSync(privateOwnerFile);
+            if(!isAllZeroBuffer(localRaw))local=JSON.parse(localRaw.toString('utf8'));
+          }
+        }catch(e){if(e.message==='NAMED_OWNER_SYMLINK')throw e;}
+        if(local?.childPid&&!definitelyDead(local.childPid))
+          throw Error('NAMED_ORPHAN_PROCESS_REQUIRES_MANUAL_RECOVERY');
+        if(!definitelyDead(old.controllerPid))
+          throw Error('NAMED_TUNNEL_ALREADY_OWNED');
+        cleanupFile(privateOwnerFile);cleanupFile(tokenFile);
+        unlinkSync(ownerFile);
+      }
     }
-    if(existsSync(tokenFile)||existsSync(privateOwnerFile))
-      throw Error('NAMED_UNOWNED_TEMPORARY_FILES');
+    if(existsSync(tokenFile)||existsSync(privateOwnerFile)){
+      const tokenExists=existsSync(tokenFile);
+      const privateExists=existsSync(privateOwnerFile);
+      if((!tokenExists||isCorruptAllZeroFile(tokenFile))&&(!privateExists||isCorruptAllZeroFile(privateOwnerFile))){
+        cleanupFile(tokenFile);cleanupFile(privateOwnerFile);
+        event('recovered-corrupt-lock');
+      }else{
+        throw Error('NAMED_UNOWNED_TEMPORARY_FILES');
+      }
+    }
     const nonce=randomUUID(),fd=openSync(ownerFile,'wx',0o600);
-    try{writeFileSync(fd,JSON.stringify({issuer:origin,nonce,controllerPid:process.pid}));}
+    try{writeFileSync(fd,JSON.stringify({issuer:origin,nonce,controllerPid:process.pid}));fsyncSync(fd);}
     finally{closeSync(fd);}
     ownerNonce=nonce;
   }
@@ -220,9 +296,17 @@ export function createCloudflareNamedSupervisor({
       launched.once('error',()=>exited('SPAWN_ERROR'));
       launched.once('exit',code=>exited(code));
       event('tunnel-agent-started');
-      await Promise.race([probe(),sleep(startupTimeout)]);
-      if(!stopped&&child===launched){
-        monitor=setInterval(()=>{void probe();},monitorInterval);monitor.unref?.();
+      if(asyncPublicProbe){
+        void probe().finally(()=>{
+          if(!stopped&&child===launched&&!monitor){
+            monitor=setInterval(()=>{void probe();},monitorInterval);monitor.unref?.();
+          }
+        });
+      }else{
+        await Promise.race([probe(),sleep(startupTimeout)]);
+        if(!stopped&&child===launched){
+          monitor=setInterval(()=>{void probe();},monitorInterval);monitor.unref?.();
+        }
       }
     }catch(error){
       if(childAlive(launched)&&typeof launched.kill==='function'){

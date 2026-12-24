@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { closeSync, existsSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, fsyncSync, lstatSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createBridge } from './bridge.mjs';
 import { createGateway } from './gateway.mjs';
@@ -8,7 +8,7 @@ import { createSecretStore } from './secret-store.mjs';
 import { createTunnelManager } from './tunnel-manager.mjs';
 import { createTunnelRelay } from './tunnel-relay.mjs';
 import { capabilities, validateTunnelConfig, loadTunnelConfig, saveTunnelConfig, tunnelStatus, tunnelRevision, validatePublicOrigin } from './tunnel-contract.mjs';
-import { configStatus, createInstance, writeAtomicJson } from './config.mjs';
+import { configStatus, createInstance, isAllZeroBuffer, writeAtomicJson } from './config.mjs';
 import { createAuditLog } from './audit.mjs';
 
 function processAlive(pid) {
@@ -33,7 +33,9 @@ export class GeminiRunner {
     this.tunnel = null;
     this.lastStartTunnel = false;
     this.instance = join(this.runtime, this.id);
-    this.config = createInstance(this.runtime, id);
+    this.targetFile = join(this.instance, 'target.json');
+    const initialTarget = existsSync(this.targetFile) ? JSON.parse(readFileSync(this.targetFile, 'utf8')) : undefined;
+    this.config = createInstance(this.runtime, id, initialTarget);
     this.ngrokTokenConfigured = existsSync(join(this.instance,'credentials','tunnel-secret.dpapi'));
     this.audit = createAuditLog(this.instance);
     this.auditHealthy = true;
@@ -43,7 +45,6 @@ export class GeminiRunner {
     this.latestToken = null;
     this.owner = null;
     this.stateFile = join(this.instance, 'state.json');
-    this.targetFile = join(this.instance, 'target.json');
     this.connectionFile = join(this.instance, 'connection.json');
     this.connection = null;
     this.lastStartOAuth = false;
@@ -56,9 +57,6 @@ export class GeminiRunner {
     }
     this.tunnelConfig = loadTunnelConfig(this.instance,this.connection);
     this.lockFile = join(this.instance, 'owner.lock');
-    if (existsSync(this.targetFile)) {
-      this.config = createInstance(this.runtime, id, JSON.parse(readFileSync(this.targetFile, 'utf8')));
-    }
     let previous;
     try { previous = JSON.parse(readFileSync(this.stateFile, 'utf8')); } catch {}
     this.recoveredFromInterrupted = previous?.state === 'running' || previous?.state === 'starting';
@@ -86,9 +84,38 @@ export class GeminiRunner {
       auditHealthy: this.auditHealthy
     };
   }
+  tryRecoverCorruptLock(emitEvent = false) {
+    if (!existsSync(this.lockFile)) return false;
+    if (lstatSync(this.lockFile).isSymbolicLink()) return false;
+    const raw = readFileSync(this.lockFile);
+    if (!isAllZeroBuffer(raw)) return false;
+    const pidCandidates = [];
+    for (const metaPath of [join(this.instance, 'host.json'), this.stateFile]) {
+      try {
+        if (!existsSync(metaPath) || lstatSync(metaPath).isSymbolicLink()) continue;
+        const metaRaw = readFileSync(metaPath);
+        if (isAllZeroBuffer(metaRaw)) continue;
+        const parsed = JSON.parse(metaRaw.toString('utf8'));
+        if (Number.isSafeInteger(parsed?.pid) && parsed.pid > 0) pidCandidates.push(parsed.pid);
+        if (Number.isSafeInteger(parsed?.enginePid) && parsed.enginePid > 0) pidCandidates.push(parsed.enginePid);
+      } catch {}
+    }
+    for (const pid of pidCandidates) {
+      if (processAlive(pid)) throw Error('INSTANCE_BUSY');
+    }
+    unlinkSync(this.lockFile);
+    this.recoveredFromInterrupted = true;
+    if (emitEvent) {
+      const ev = { event: 'recovered-corrupt-lock', file: 'owner.lock' };
+      try { this.audit(ev); } catch { this.auditHealthy = false; }
+      try { this.onEvent({ instance: this.id, ...ev }); } catch {}
+    }
+    return true;
+  }
   assertStoppedForMutation(){
     if(this.gateway||this.starting)throw Error('STOP_BEFORE_CHANGE');
     if(!existsSync(this.lockFile))return;
+    if(this.tryRecoverCorruptLock(true))return;
     let lock;
     try{lock=JSON.parse(readFileSync(this.lockFile,'utf8'));}
     catch{throw Error('INSTANCE_LOCK_UNREADABLE');}
@@ -186,12 +213,15 @@ export class GeminiRunner {
       try {
         fd = openSync(this.lockFile, 'wx');
         writeFileSync(fd, JSON.stringify({ pid: process.pid, nonce }));
+        fsyncSync(fd);
         closeSync(fd);
+        fd = undefined;
         this.owner = nonce;
         return;
       } catch (error) {
         if (fd !== undefined) { try { closeSync(fd); } catch {} }
         if (error.code !== 'EEXIST') throw error;
+        if (this.tryRecoverCorruptLock(true)) continue;
         let previous;
         try { previous = JSON.parse(readFileSync(this.lockFile, 'utf8')); }
         catch { throw Error('INSTANCE_LOCK_UNREADABLE'); }
@@ -274,7 +304,8 @@ export class GeminiRunner {
             ?createSecretStore(this.instance,'tunnel-cloudflare-named.dpapi').read().token:undefined;
           const options={provider:this.tunnelConfig.provider,issuer:this.connection.issuer,
             port:this.gateway.port,binary:isNamed?this.cloudflaredBinary:this.ngrokBinary,
-            authtoken,token,runDir:join(this.instance,'tunnel'),onEvent:log};
+            authtoken,token,runDir:join(this.instance,'tunnel'),onEvent:log,
+            ...(isNamed?{asyncPublicProbe:true}:{})};
           this.tunnel=this.tunnelFactory?.(options) ?? createTunnelManager(this.tunnelConfig,options);
           await this.tunnel.start();
         }

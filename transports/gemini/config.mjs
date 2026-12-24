@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -21,10 +21,29 @@ export const knownTools = Object.freeze([...fileTools.slice(0, -1), ...terminalT
 export const expectedTools = mode => mode === 'terminal' ? knownTools : fileTools;
 const configHash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 
+const validatedRoots = new Map();
+
+export function isAllZeroBuffer(buf) {
+  if (!Buffer.isBuffer(buf)) return false;
+  if (buf.length === 0) return true;
+  for (let i = 0; i < buf.length; i++) {
+    if (buf[i] !== 0) return false;
+  }
+  return true;
+}
+
 export function validateRoot(path) {
   if (typeof path !== 'string' || !/^[A-Za-z]:[\\/](?![\\/])/.test(path) || path.length > 512)
     throw Error('INVALID_ROOT');
   const root = resolve(path);
+  const cacheKey = root.toLowerCase();
+  if (validatedRoots.has(cacheKey)) {
+    try {
+      const st = lstatSync(root);
+      if (existsSync(root) && !st.isSymbolicLink() && st.isDirectory()) return validatedRoots.get(cacheKey);
+    } catch {}
+    validatedRoots.delete(cacheKey);
+  }
   const nativeCheck = join(projectRoot, 'engine', 'stdio.mjs');
   try {
     const result = execFileSync(process.execPath, [nativeCheck, '--check-root', root], {
@@ -34,6 +53,7 @@ export function validateRoot(path) {
     if (result.toLowerCase() !== root.toLowerCase() || !lstatSync(root).isDirectory())
       throw Error('INVALID_ROOT');
   } catch { throw Error('INVALID_ROOT'); }
+  validatedRoots.set(cacheKey, root);
   return root;
 }
 export function validateConfig(candidate, instance) {
@@ -81,13 +101,25 @@ export function configStatus(actual, target) {
     restartRequired: actual !== null && configHash(actual) !== configHash(target)
   };
 }
-export function writeAtomicJson(file, value) {
+export function writeAtomicSync(file, content, encoding = 'utf8') {
+  if (existsSync(file) && lstatSync(file).isSymbolicLink()) throw Error('UNSAFE_ATOMIC_TARGET');
   mkdirSync(dirname(file), { recursive: true });
-  const temp = file + '.' + process.pid + '.tmp';
+  const temp = `${file}.${process.pid}.${Date.now()}.tmp`;
+  let fd;
   try {
-    writeFileSync(temp, JSON.stringify(value));
+    fd = openSync(temp, 'wx');
+    writeFileSync(fd, content, encoding);
+    fsyncSync(fd);
+    closeSync(fd);
+    fd = undefined;
     renameSync(temp, file);
-  } finally { if (existsSync(temp)) unlinkSync(temp); }
+  } finally {
+    if (fd !== undefined) { try { closeSync(fd); } catch {} }
+    if (existsSync(temp)) { try { unlinkSync(temp); } catch {} }
+  }
+}
+export function writeAtomicJson(file, value) {
+  writeAtomicSync(file, JSON.stringify(value), 'utf8');
 }
 export function loadConfig(file, instance) {
   return validateConfig(JSON.parse(readFileSync(file, 'utf8')), instance);
