@@ -84,7 +84,7 @@ public partial class MainWindow
             lastObservedGeminiState = geminiState;
             lastObservedClaudeState = claudeState;
             lastDirDiscoveryUtc = DateTime.UtcNow;
-            var result = await client.RequestAsync("trace.query", new { limit = 1 }, timeout: TimeSpan.FromSeconds(10));
+            var result = await client.RequestAsync("trace.query", new { dirsOnly = true }, timeout: TimeSpan.FromSeconds(10));
             if (closing) return;
             var discovered = ExtractObservabilityDirs(result);
             if (discovered.Count > 0)

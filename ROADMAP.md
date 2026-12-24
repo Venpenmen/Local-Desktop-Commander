@@ -70,11 +70,14 @@ v1.2.1 网络兼容性方向：系统代理自动发现、端口变化、TUN/Fak
 
 v1.2.2（Multi-Client Integration & Usability）计划分三个里程碑推进：① Milestone 0（已完成）保护 Claude Spike 成果并基于 `v1.2.1` 创建独立开发线；② Milestone 1 整合三端统一「连接与设置」配置页、落地 Gemini OAuth `Client ID / Client Secret` UI 受控显隐与一键复制（不经通用管理 JSON API、带剪贴板历史/云同步排除与序列号保护）、修复 `package-b7-rc.ps1` 相对输出路径缺陷并排查停止后 PowerShell 驻留；③ Milestone 2 抽离 `transports/remote-mcp/` 与 `LDC-RemoteMcp.ps1` 共享传输层（保持运行期三端进程/端口/锁/凭据/OAuth 隔离及 Gemini 旧数据目录兼容）、正式集成 Claude 远程 MCP 通道与 M2 三端观测（在保持脱敏红线前提下，按“执行者［通道+客户端+执行体］→ 动作 → 被执行者［文件/进程对象］→ 结果与送达状态”呈现），并补测 v1.2.1 遗留高风险项（F 未知结果状态、D 现场代理切路、H 升级兼容）。v1.2.4 计划交付共用离线维护助手、Windows EXE 图形化安装器与可信发行清单/签名校验。v1.2.5 计划交付应用内受控检查、下载、验签与升级回滚。
 
-### v1.2.4 待办优化（来自 v1.2.3 生产三端实测反馈）
+### v1.2.4 已实现（待独立授权发行）
 
-- **调用观测性能优化**：`trace.query` 新增极速目录发现模式（仅返回 `observabilityDirs` 清单，不扫描历史 JSONL，文件解析交由 C# 增量直读）；按文件修改时间倒序只读尾部并自动归档已退出进程的旧观测日志，彻底避免日志积累触发 GUI 超时。
-- **启动管道句柄隔离**：修复 `claude.start` / `gemini.start` 拉起后台 `node.exe` 时继承标准输出管道导致 GUI 假卡住（等待至 150s 超时）的体验问题，改为只读单行 JSON 响应或彻底解耦子进程句柄。
-- **三端批量启动与提示细节**：GUI「一键启动全部」自动跳过尚未配置公网域名的提供端；将共享模块中 `OAUTH_ISSUER_NOT_CONFIGURED` 的提示文案由“Gemini”统一改为通用描述；评估后续支持单条 Cloudflare Named 隧道挂载多子域名的可选方案。均以恢复演练为前提。
+- **EXE 直启与单实例保护**：按实例隔离互斥锁、前置窗口激活与内置启动预检（`SingleInstanceGuard.cs` / `App.xaml.cs`）。
+- **调用观测性能优化**：`trace.query` 新增 `dirsOnly: true` 极速目录发现；已退出引擎旧日志自动非破坏性归档至 `archive/`；按时间倒序限制初始扫描文件数。
+- **启动管道与三端启动体验**：`ManagementClient.cs` 补齐 `claude.start` / `claude.restart` 的退出等待逻辑；「一键启动全部」自动跳过未初始化或未配置公网 Issuer 的通道；共享错误文案去硬编码化。
+- **统一维护核心与可信签名**：新增 `management/LDC-Maintenance.ps1` 与零依赖 `management/release-signature.mjs`（Ed25519）；`Update-LDC-GUI.ps1` 复用统一核心；`LDC-RELEASE-MANIFEST.json` 内嵌逐文件 SHA-256 `files` 映射。
+- **图形化安装与维护向导**：新增 `setup/`（`LocalDC-Setup.exe`，支持全新安装、修复/增配、离线升级与安全卸载）。
+- **保持双隧道独立隔离**：Gemini 与 Claude 继续各自使用独立 Cloudflare Named Tunnel、子域名、DPAPI 凭据与授权根。
 
 ### v1.2.1 N1 验收补充
 

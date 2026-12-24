@@ -75,11 +75,13 @@ public partial class MainWindow
     {
         if (!vm.CanStartAny) return;
         var needChat = vm.CanOperate && vm.CanStart;
-        var needGemini = vm.GeminiCanStart;
-        var needClaude = vm.ClaudeCanStart;
         var geminiOauth = GeminiEnableOAuth?.IsChecked == true;
         var geminiTunnel = GeminiEnableTunnel?.IsChecked == true;
         if (geminiTunnel) geminiOauth = true;
+        var geminiInitialized = string.Equals(vm.Get("gemini", "initialized"), "true", StringComparison.OrdinalIgnoreCase);
+        var geminiIssuerConfigured = !string.IsNullOrWhiteSpace(vm.Get("gemini", "tunnel", "issuer")) ||
+                                     !string.IsNullOrWhiteSpace(GeminiTunnelIssuer?.Text);
+        var needGemini = vm.GeminiCanStart && geminiInitialized && (!geminiOauth || geminiIssuerConfigured);
         var geminiAccess = vm.Get("gemini", "fileAccess", "target", "accessMode");
         var geminiMode = vm.Get("gemini", "fileAccess", "target", "toolMode");
         var geminiElevated = geminiAccess == "full" || geminiMode == "terminal";
@@ -87,15 +89,33 @@ public partial class MainWindow
         var claudeOauth = ClaudeEnableOAuth?.IsChecked == true;
         var claudeTunnel = ClaudeEnableTunnel?.IsChecked == true;
         if (claudeTunnel) claudeOauth = true;
+        var claudeInitialized = string.Equals(vm.Get("claude", "initialized"), "true", StringComparison.OrdinalIgnoreCase);
+        var claudeIssuerConfigured = !string.IsNullOrWhiteSpace(vm.Get("claude", "tunnel", "issuer")) ||
+                                     !string.IsNullOrWhiteSpace(ClaudeTunnelIssuer?.Text);
+        var needClaude = vm.ClaudeCanStart && claudeInitialized && (!claudeOauth || claudeIssuerConfigured);
         var claudeAccess = vm.Get("claude", "fileAccess", "target", "accessMode");
         var claudeMode = vm.Get("claude", "fileAccess", "target", "toolMode");
         var claudeElevated = claudeAccess == "full" || claudeMode == "terminal";
 
         var targets = new List<string>();
+        var skipped = new List<string>();
         if (needChat) targets.Add("ChatGPT (OpenAI)");
         if (needGemini) targets.Add($"Gemini（OAuth={(geminiOauth ? "开" : "关")}，公网隧道={(geminiTunnel ? "开" : "关")}）");
+        else if (vm.GeminiCanStart) skipped.Add("Gemini（尚未初始化或未配置公网 Issuer）");
         if (needClaude) targets.Add($"Claude（OAuth={(claudeOauth ? "开" : "关")}，公网隧道={(claudeTunnel ? "开" : "关")}）");
+        else if (vm.ClaudeCanStart) skipped.Add("Claude（尚未初始化或未配置公网 Issuer）");
+
+        if (targets.Count == 0)
+        {
+            vm.Message = skipped.Count > 0
+                ? "没有已配置且可启动的通道。已跳过：" + string.Join("；", skipped)
+                : "没有已配置且可启动的通道。";
+            return;
+        }
+
         var prompt = "确认一键启动以下未运行通道？\n- " + string.Join("\n- ", targets);
+        if (skipped.Count > 0)
+            prompt += "\n\n以下未配置通道将自动跳过：\n- " + string.Join("\n- ", skipped);
         if ((needGemini && geminiElevated) || (needClaude && claudeElevated))
             prompt += "\n\n注意：目标包含 Full 或完整终端模式（拥有当前 Windows 用户权限，非 OS 沙箱）。";
         if (!Confirm(prompt)) return;

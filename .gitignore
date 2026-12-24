@@ -26,4 +26,6 @@ access-mode.txt
 
 /tests/v121-visual/bin/
 /tests/v121-visual/obj/
+/setup/bin/
+/setup/obj/
 /V121-验证记录.md

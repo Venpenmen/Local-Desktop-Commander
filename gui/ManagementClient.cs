@@ -58,7 +58,7 @@ public sealed class ManagementClient(string root)
         try
         {
             raw = await outputLine;
-            if (operation is "gemini.start" or "gemini.restart")
+            if (operation is "gemini.start" or "gemini.restart" or "claude.start" or "claude.restart")
             {
                 // WaitForExitAsync also drains redirected stderr to EOF. A detached
                 // Host may retain that handle after the CLI returned its JSON.

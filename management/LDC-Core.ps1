@@ -893,11 +893,65 @@ function Get-LdcTraceQuery {
         }
     }
 
+    $dirsOnly = ($Arguments -and $Arguments.dirsOnly -eq $true)
+    if ($dirsOnly) {
+        return [ordered]@{
+            schema = 1
+            instance = $script:Instance.key
+            observabilityDir = $obsDir
+            observabilityDirs = $obsDirs.ToArray()
+            dirsOnly = $true
+        }
+    }
+
     $activeFiles = New-Object System.Collections.Generic.List[string]
     $sourceFiles = New-Object System.Collections.Generic.List[string]
+    $archiveThresholdUtc = [datetime]::UtcNow.AddSeconds(-60)
 
     foreach ($dir in $obsDirs) {
         if (!(Test-Path -LiteralPath $dir -PathType Container)) { continue }
+
+        # Best-effort non-destructive auto-archive for exited engines beyond the 4 newest event logs.
+        try {
+            $allEventFiles = @(Get-ChildItem -LiteralPath $dir -Filter 'events.*.jsonl' -File -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -match '^events\.(\d+(?:_[a-f0-9]+)?)\.jsonl$' } |
+                Sort-Object -Property LastWriteTimeUtc -Descending)
+            if ($allEventFiles.Count -gt 4) {
+                $archiveDir = Join-Path $dir 'archive'
+                foreach ($oldEv in $allEventFiles[4..($allEventFiles.Count - 1)]) {
+                    if ($oldEv.LastWriteTimeUtc -gt $archiveThresholdUtc) { continue }
+                    if ($oldEv.Name -notmatch '^events\.(\d+(?:_[a-f0-9]+)?)\.jsonl$') { continue }
+                    $evKey = $Matches[1]
+                    $evPid = [int](($evKey -split '_')[0])
+                    $activeMatch = Join-Path $dir ("active.$evKey.json")
+                    $birthUtc = ''
+                    if (Test-Path -LiteralPath $activeMatch -PathType Leaf) {
+                        try {
+                            $aSnap = Read-LdcJson $activeMatch
+                            if ($aSnap -and $aSnap.engine_birth_utc) { $birthUtc = [string]$aSnap.engine_birth_utc }
+                        } catch { }
+                    }
+                    $stateCheck = 'dead'
+                    try { $stateCheck = Get-LdcEngineProcessState $evPid $birthUtc } catch { $stateCheck = 'unknown' }
+                    if ($stateCheck -eq 'alive' -or $stateCheck -eq 'unknown') { continue }
+                    $null = [IO.Directory]::CreateDirectory($archiveDir)
+                    foreach ($moveName in @("events.$evKey.jsonl", "events.$evKey.1.jsonl", "active.$evKey.json")) {
+                        $srcMove = Join-Path $dir $moveName
+                        if (Test-Path -LiteralPath $srcMove -PathType Leaf) {
+                            Assert-LdcPlainPath $srcMove
+                            $dstMove = Join-Path $archiveDir $moveName
+                            try {
+                                if ([IO.File]::Exists($dstMove)) {
+                                    $dstMove = Join-Path $archiveDir ("$moveName." + [guid]::NewGuid().ToString('N').Substring(0, 8))
+                                }
+                                [IO.File]::Move($srcMove, $dstMove)
+                            } catch { }
+                        }
+                    }
+                }
+            }
+        } catch { }
+
         foreach ($item in (Get-ChildItem -LiteralPath $dir -Filter 'active.*.json' -File -ErrorAction SilentlyContinue)) {
             Assert-LdcPlainPath $item.FullName
             $activeFiles.Add($item.FullName)
@@ -908,21 +962,27 @@ function Get-LdcTraceQuery {
             $activeFiles.Add($activeLegacyPath)
         }
 
-        # Collect per-engine event files (events.<pid>[_<boot>].jsonl, archive before active) + legacy fallback
+        # Collect per-engine event files sorted newest first (archive before active within each engine).
         $pidGroups = @{}
         foreach ($ef in (Get-ChildItem -LiteralPath $dir -Filter 'events.*.jsonl' -File -ErrorAction SilentlyContinue)) {
             Assert-LdcPlainPath $ef.FullName
             if ($ef.Name -match '^events\.(\d+(?:_[a-f0-9]+)?)\.1\.jsonl$') {
                 $k = $Matches[1]
-                if (!$pidGroups.ContainsKey($k)) { $pidGroups[$k] = @{ archive = $null; current = $null } }
+                if (!$pidGroups.ContainsKey($k)) { $pidGroups[$k] = @{ archive = $null; current = $null; latest = $ef.LastWriteTimeUtc } }
                 $pidGroups[$k].archive = $ef.FullName
+                if ($ef.LastWriteTimeUtc -gt $pidGroups[$k].latest) { $pidGroups[$k].latest = $ef.LastWriteTimeUtc }
             } elseif ($ef.Name -match '^events\.(\d+(?:_[a-f0-9]+)?)\.jsonl$') {
                 $k = $Matches[1]
-                if (!$pidGroups.ContainsKey($k)) { $pidGroups[$k] = @{ archive = $null; current = $null } }
+                if (!$pidGroups.ContainsKey($k)) { $pidGroups[$k] = @{ archive = $null; current = $null; latest = $ef.LastWriteTimeUtc } }
                 $pidGroups[$k].current = $ef.FullName
+                if ($ef.LastWriteTimeUtc -gt $pidGroups[$k].latest) { $pidGroups[$k].latest = $ef.LastWriteTimeUtc }
             }
         }
-        foreach ($k in ($pidGroups.Keys | Sort-Object)) {
+        $sortedKeys = @($pidGroups.Keys | Sort-Object -Property @{ Expression = { $pidGroups[$_].latest } } -Descending)
+        if ($sinceSeq -eq 0 -and !$usePerEngineCursor -and $sortedKeys.Count -gt 6) {
+            $sortedKeys = @($sortedKeys[0..5])
+        }
+        foreach ($k in $sortedKeys) {
             if ($pidGroups[$k].archive) { $sourceFiles.Add($pidGroups[$k].archive) }
             if ($pidGroups[$k].current) { $sourceFiles.Add($pidGroups[$k].current) }
         }
