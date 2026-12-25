@@ -22,8 +22,31 @@ public partial class MainWindow : Window
         UpgradeTargetBox.Text = defaultTarget;
         UninstallTargetBox.Text = defaultTarget;
 
-        TryAutoDetectZip();
+        if (MaintenanceBridge.HasEmbeddedPayload)
+        {
+            UseEmbeddedInstallCheck.IsChecked = true;
+            UseEmbeddedUpgradeCheck.IsChecked = true;
+        }
+        else
+        {
+            UseEmbeddedInstallCheck.IsChecked = false;
+            UseEmbeddedInstallCheck.IsEnabled = false;
+            UseEmbeddedUpgradeCheck.IsChecked = false;
+            UseEmbeddedUpgradeCheck.IsEnabled = false;
+            TryAutoDetectZip();
+        }
+        UpdatePayloadPanels();
         Loaded += async (_, _) => await CheckNodeAsync();
+    }
+
+    private void PayloadMode_Changed(object sender, RoutedEventArgs e) => UpdatePayloadPanels();
+
+    private void UpdatePayloadPanels()
+    {
+        if (ExternalInstallPanel is not null && UseEmbeddedInstallCheck is not null)
+            ExternalInstallPanel.Visibility = UseEmbeddedInstallCheck.IsChecked == true ? Visibility.Collapsed : Visibility.Visible;
+        if (ExternalUpgradePanel is not null && UseEmbeddedUpgradeCheck is not null)
+            ExternalUpgradePanel.Visibility = UseEmbeddedUpgradeCheck.IsChecked == true ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void TryAutoDetectZip()
@@ -190,19 +213,36 @@ public partial class MainWindow : Window
     private async void FreshInstall_Click(object sender, RoutedEventArgs e)
     {
         var target = InstallTargetBox.Text.Trim();
+        var useEmbedded = UseEmbeddedInstallCheck.IsChecked == true && MaintenanceBridge.HasEmbeddedPayload;
         var zip = InstallZipBox.Text.Trim();
         var sha = InstallShaBox.Text.Trim();
         var prov = BuildProvidersLiteral(InstallChatGptCheck.IsChecked == true, InstallGeminiCheck.IsChecked == true, InstallClaudeCheck.IsChecked == true);
         var desk = DesktopShortcutCheck.IsChecked == true;
         var menu = StartMenuShortcutCheck.IsChecked == true;
-        if (string.IsNullOrEmpty(target) || string.IsNullOrEmpty(zip) || !MaintenanceBridge.IsValidSha256(sha))
+        if (string.IsNullOrEmpty(target) || (!useEmbedded && (string.IsNullOrEmpty(zip) || !MaintenanceBridge.IsValidSha256(sha))))
         {
-            MessageBox.Show("请选择安装目录、发行包 ZIP 并填写 64 位可信 SHA-256。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(useEmbedded
+                ? "请选择安装目录。"
+                : "请选择安装目录、发行包 ZIP 并填写 64 位可信 SHA-256。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
-        await ExecuteMaintenanceAsync("全新安装 / 恢复安装", zip, sha, null, preferZipScript: true, _ =>
-            $"Invoke-LdcFreshInstall -Target {MaintenanceBridge.PsQuote(target)} -PackageZip {MaintenanceBridge.PsQuote(zip)} -ExpectedSha256 {MaintenanceBridge.PsQuote(sha)} -Providers {prov}" +
-            (desk ? " -CreateDesktopShortcut" : "") + (menu ? " -CreateStartMenuShortcut" : ""));
+        string? payloadTempDir = null;
+        try
+        {
+            if (useEmbedded)
+            {
+                AppendLog("正在释放并自检内置 v1.2.4 发行包...");
+                (zip, sha) = MaintenanceBridge.MaterializeEmbeddedPayload(out payloadTempDir);
+            }
+            await ExecuteMaintenanceAsync("全新安装 / 恢复安装", zip, sha, null, preferZipScript: true, _ =>
+                $"Invoke-LdcFreshInstall -Target {MaintenanceBridge.PsQuote(target)} -PackageZip {MaintenanceBridge.PsQuote(zip)} -ExpectedSha256 {MaintenanceBridge.PsQuote(sha)} -Providers {prov}" +
+                (desk ? " -CreateDesktopShortcut" : "") + (menu ? " -CreateStartMenuShortcut" : ""));
+        }
+        catch (Exception ex) { AppendLog("[ERR] " + ex.Message); }
+        finally
+        {
+            if (payloadTempDir is not null) { try { Directory.Delete(payloadTempDir, true); } catch { } }
+        }
     }
 
     private async void Repair_Click(object sender, RoutedEventArgs e)
@@ -223,15 +263,32 @@ public partial class MainWindow : Window
     private async void Upgrade_Click(object sender, RoutedEventArgs e)
     {
         var target = UpgradeTargetBox.Text.Trim();
+        var useEmbedded = UseEmbeddedUpgradeCheck.IsChecked == true && MaintenanceBridge.HasEmbeddedPayload;
         var zip = UpgradeZipBox.Text.Trim();
         var sha = UpgradeShaBox.Text.Trim();
-        if (string.IsNullOrEmpty(target) || string.IsNullOrEmpty(zip) || !MaintenanceBridge.IsValidSha256(sha))
+        if (string.IsNullOrEmpty(target) || (!useEmbedded && (string.IsNullOrEmpty(zip) || !MaintenanceBridge.IsValidSha256(sha))))
         {
-            MessageBox.Show("请填写现有安装目录、新版 ZIP 路径及 64 位可信 SHA-256。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(useEmbedded
+                ? "请填写现有安装目录。"
+                : "请填写现有安装目录、新版 ZIP 路径及 64 位可信 SHA-256。", "提示", MessageBoxButton.OK, MessageBoxImage.Information);
             return;
         }
-        await ExecuteMaintenanceAsync("离线事务升级", zip, sha, target, preferZipScript: true, _ =>
-            $"Invoke-LdcOfflineUpgrade -Target {MaintenanceBridge.PsQuote(target)} -PackageZip {MaintenanceBridge.PsQuote(zip)} -ExpectedSha256 {MaintenanceBridge.PsQuote(sha)} -Accept");
+        string? payloadTempDir = null;
+        try
+        {
+            if (useEmbedded)
+            {
+                AppendLog("正在释放并自检内置 v1.2.4 发行包...");
+                (zip, sha) = MaintenanceBridge.MaterializeEmbeddedPayload(out payloadTempDir);
+            }
+            await ExecuteMaintenanceAsync("离线事务升级", zip, sha, target, preferZipScript: true, _ =>
+                $"Invoke-LdcOfflineUpgrade -Target {MaintenanceBridge.PsQuote(target)} -PackageZip {MaintenanceBridge.PsQuote(zip)} -ExpectedSha256 {MaintenanceBridge.PsQuote(sha)} -Accept");
+        }
+        catch (Exception ex) { AppendLog("[ERR] " + ex.Message); }
+        finally
+        {
+            if (payloadTempDir is not null) { try { Directory.Delete(payloadTempDir, true); } catch { } }
+        }
     }
 
     private async void Uninstall_Click(object sender, RoutedEventArgs e)

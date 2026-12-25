@@ -13,4 +13,9 @@
     <Product>Local Desktop Commander Setup</Product>
   </PropertyGroup>
 
+  <ItemGroup Condition="'$(PayloadZipPath)' != '' And Exists('$(PayloadZipPath)') And '$(PayloadShaPath)' != '' And Exists('$(PayloadShaPath)')">
+    <EmbeddedResource Include="$(PayloadZipPath)" LogicalName="LocalDC.Setup.payload.zip" />
+    <EmbeddedResource Include="$(PayloadShaPath)" LogicalName="LocalDC.Setup.payload.sha256" />
+  </ItemGroup>
+
 </Project>

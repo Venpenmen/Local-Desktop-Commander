@@ -150,19 +150,23 @@
                             <Button Grid.Column="1" Content="浏览..." Width="82" Height="30" Margin="8,0,0,0" Click="BrowseInstallTarget_Click"/>
                         </Grid>
 
-                        <TextBlock Text="发行包 ZIP 路径" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                        <Grid Margin="0,0,0,10">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <TextBox x:Name="InstallZipBox" Height="30"/>
-                            <Button Grid.Column="1" Content="选择 ZIP..." Width="82" Height="30" Margin="8,0,0,0" Click="BrowseInstallZip_Click"/>
-                        </Grid>
+                        <CheckBox x:Name="UseEmbeddedInstallCheck" Content="使用内置 v1.2.4 发行包（无需单独下载 ZIP 与填写 SHA-256）"
+                                  Margin="0,0,0,8" Checked="PayloadMode_Changed" Unchecked="PayloadMode_Changed"/>
+                        <StackPanel x:Name="ExternalInstallPanel">
+                            <TextBlock Text="发行包 ZIP 路径" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox x:Name="InstallZipBox" Height="30"/>
+                                <Button Grid.Column="1" Content="选择 ZIP..." Width="82" Height="30" Margin="8,0,0,0" Click="BrowseInstallZip_Click"/>
+                            </Grid>
 
-                        <TextBlock Text="可信 SHA-256（必填，校验通过后才会解压或执行包内维护脚本）" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                        <TextBox x:Name="InstallShaBox" Height="30" Margin="0,0,0,4"/>
-                        <TextBlock Text="支持在「保留配置卸载」后的目录中自动恢复安装（不覆盖现有配置与凭据）。" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,10"/>
+                            <TextBlock Text="可信 SHA-256（必填，校验通过后才会解压或执行包内维护脚本）" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                            <TextBox x:Name="InstallShaBox" Height="30" Margin="0,0,0,4"/>
+                        </StackPanel>
+                        <TextBlock Text="支持在「保留配置卸载」后的目录中自动恢复安装（不覆盖现有配置与凭据）。" FontSize="11" Foreground="{DynamicResource TextSecondary}" Margin="0,0,0,12"/>
 
                         <TextBlock Text="要初始化的通道" FontWeight="SemiBold" Margin="0,0,0,6"/>
                         <StackPanel Orientation="Horizontal" Margin="0,0,0,12">
@@ -217,17 +221,21 @@
                         <TextBox x:Name="UpgradeTargetBox" Height="30"/>
                         <Button Grid.Column="1" Content="浏览..." Width="82" Height="30" Margin="8,0,0,0" Click="BrowseUpgradeTarget_Click"/>
                     </Grid>
-                    <TextBlock Text="新版发行包 ZIP 路径" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                    <Grid Margin="0,0,0,12">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBox x:Name="UpgradeZipBox" Height="30"/>
-                        <Button Grid.Column="1" Content="选择 ZIP..." Width="82" Height="30" Margin="8,0,0,0" Click="BrowseUpgradeZip_Click"/>
-                    </Grid>
-                    <TextBlock Text="可信 SHA-256（必填，支持中断事务自动恢复）" FontWeight="SemiBold" Margin="0,0,0,4"/>
-                    <TextBox x:Name="UpgradeShaBox" Height="30" Margin="0,0,0,16"/>
+                    <CheckBox x:Name="UseEmbeddedUpgradeCheck" Content="使用内置 v1.2.4 发行包直接升级（取消勾选可选择外部 ZIP）"
+                              Margin="0,0,0,10" Checked="PayloadMode_Changed" Unchecked="PayloadMode_Changed"/>
+                    <StackPanel x:Name="ExternalUpgradePanel">
+                        <TextBlock Text="新版发行包 ZIP 路径" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBox x:Name="UpgradeZipBox" Height="30"/>
+                            <Button Grid.Column="1" Content="选择 ZIP..." Width="82" Height="30" Margin="8,0,0,0" Click="BrowseUpgradeZip_Click"/>
+                        </Grid>
+                        <TextBlock Text="可信 SHA-256（必填，支持中断事务自动恢复）" FontWeight="SemiBold" Margin="0,0,0,4"/>
+                        <TextBox x:Name="UpgradeShaBox" Height="30" Margin="0,0,0,14"/>
+                    </StackPanel>
                     <Button x:Name="UpgradeBtn" Content="执行离线事务升级" Style="{StaticResource PrimaryButton}" Click="Upgrade_Click"/>
                 </StackPanel>
             </TabItem>

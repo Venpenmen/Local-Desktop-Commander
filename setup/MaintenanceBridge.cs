@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -8,6 +9,62 @@ namespace LocalDC.Setup;
 
 internal static class MaintenanceBridge
 {
+    private const string EmbeddedZipResource = "LocalDC.Setup.payload.zip";
+    private const string EmbeddedShaResource = "LocalDC.Setup.payload.sha256";
+
+    public static string? EmbeddedPayloadSha256 { get; } = ReadEmbeddedSha256();
+    public static bool HasEmbeddedPayload =>
+        IsValidSha256(EmbeddedPayloadSha256) &&
+        Assembly.GetExecutingAssembly().GetManifestResourceInfo(EmbeddedZipResource) is not null;
+
+    private static string? ReadEmbeddedSha256()
+    {
+        try
+        {
+            using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(EmbeddedShaResource);
+            if (stream is null) return null;
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            var text = reader.ReadToEnd().Trim();
+            return IsValidSha256(text) ? text.ToLowerInvariant() : null;
+        }
+        catch { return null; }
+    }
+
+    /// <summary>
+    /// Extracts the embedded release ZIP into a temp folder while streaming and verifying its pinned SHA-256.
+    /// </summary>
+    public static (string ZipPath, string Sha256) MaterializeEmbeddedPayload(out string tempDir)
+    {
+        tempDir = string.Empty;
+        var expected = EmbeddedPayloadSha256;
+        if (!IsValidSha256(expected))
+            throw new InvalidOperationException("当前安装器未内置发行包 SHA-256。");
+
+        var resStream = Assembly.GetExecutingAssembly().GetManifestResourceStream(EmbeddedZipResource)
+            ?? throw new InvalidOperationException("当前安装器未内置发行包载荷。");
+
+        tempDir = Path.Combine(Path.GetTempPath(), $"ldc-payload-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(tempDir);
+        var zipPath = Path.Combine(tempDir, "LDC-embedded.zip");
+
+        using (resStream)
+        using (var outStream = new FileStream(zipPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        using (var sha = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+        {
+            var buffer = new byte[1024 * 128];
+            int read;
+            while ((read = resStream.Read(buffer, 0, buffer.Length)) > 0)
+            {
+                sha.AppendData(buffer, 0, read);
+                outStream.Write(buffer, 0, read);
+            }
+            var actual = Convert.ToHexString(sha.GetHashAndReset());
+            if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("PACKAGE_SHA_MISMATCH：内置发行包自检失败，已拒绝执行。");
+        }
+        return (zipPath, expected!);
+    }
+
     public static bool IsValidSha256(string? value)
     {
         if (string.IsNullOrWhiteSpace(value) || value.Length != 64) return false;
@@ -28,7 +85,7 @@ internal static class MaintenanceBridge
         using var stream = File.OpenRead(zipPath);
         var actualHex = Convert.ToHexString(SHA256.HashData(stream));
         if (!string.Equals(actualHex, expectedSha256.Trim(), StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException($"PACKAGE_SHA_MISMATCH：发行包 SHA-256 校验失败，拒绝解压或执行包内任何代码。");
+            throw new InvalidDataException("PACKAGE_SHA_MISMATCH：发行包 SHA-256 校验失败，拒绝解压或执行包内任何代码。");
     }
 
     public static async Task<int> RunScriptAsync(string scriptBody, Action<string> onOutput, CancellationToken ct = default)
