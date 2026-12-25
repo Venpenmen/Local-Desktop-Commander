@@ -127,12 +127,14 @@ function Test-LdcManifestSignature {
     param(
         [Parameter(Mandatory = $true)][string]$StageDir,
         [string]$PublicKeyPath,
-        [switch]$RequireSignature
+        [switch]$RequireSignature,
+        [switch]$RequireFilesMap
     )
     $manifestPath = Join-Path $StageDir 'LDC-RELEASE-MANIFEST.json'
     $sigPath = Join-Path $StageDir 'LDC-RELEASE-MANIFEST.sig.json'
     $hasSig = [IO.File]::Exists($sigPath)
     if ($RequireSignature -and !$hasSig) { throw 'MANIFEST_SIGNATURE_MISSING' }
+    if ($RequireFilesMap -and ![IO.File]::Exists($manifestPath)) { throw 'MANIFEST_MISSING' }
 
     if ($hasSig) {
         if (!$PublicKeyPath) {
@@ -163,6 +165,7 @@ function Test-LdcManifestSignature {
                 if (![IO.File]::Exists($filePath)) { throw ('MANIFEST_FILE_MISSING: ' + $rel) }
                 if ((Get-LdcFileSha256 $filePath) -cne $expectedHash) { throw ('MANIFEST_FILE_HASH_MISMATCH: ' + $rel) }
             }
+            if ($RequireFilesMap -and $registered.Count -eq 0) { throw 'MANIFEST_FILES_MISSING' }
             $stageRoot = [IO.Path]::GetFullPath($StageDir).TrimEnd([char]92)
             $prefixLen = $stageRoot.Length + 1
             foreach ($item in (Get-ChildItem -LiteralPath $stageRoot -File -Recurse -Force)) {
@@ -173,6 +176,8 @@ function Test-LdcManifestSignature {
                     throw ('UNREGISTERED_MANIFEST_FILE: ' + $rel)
                 }
             }
+        } elseif ($RequireFilesMap) {
+            throw 'MANIFEST_FILES_MISSING'
         }
     }
 }
@@ -211,6 +216,25 @@ function Read-LdcValidatedZipEntries([string]$ZipPath, [string]$BaseForSafetyChe
     }
 }
 
+function Get-LdcShortcutRoot([string]$Arguments) {
+    if ([string]::IsNullOrWhiteSpace($Arguments)) { return $null }
+    $raw = $null
+    if ($Arguments -match '(?i)--root\s+"([^"]+)"') { $raw = $Matches[1] }
+    elseif ($Arguments -match '(?i)--root\s+(\S+)') { $raw = $Matches[1] }
+    if ([string]::IsNullOrWhiteSpace($raw)) { return $null }
+    try { return [IO.Path]::GetFullPath($raw).TrimEnd([char]92) } catch { return $null }
+}
+
+function Test-LdcShortcutMatchesTarget($Shortcut, [string]$TargetRoot) {
+    $norm = [IO.Path]::GetFullPath($TargetRoot).TrimEnd([char]92)
+    $expectedExe = Join-Path $norm 'GUI\LocalDC.Gui.exe'
+    $t = [string]$Shortcut.TargetPath
+    $argRoot = Get-LdcShortcutRoot ([string]$Shortcut.Arguments)
+    $matchesExe = ($t -and [string]::Equals([IO.Path]::GetFullPath($t), $expectedExe, [StringComparison]::OrdinalIgnoreCase))
+    $matchesRoot = ($argRoot -and [string]::Equals($argRoot, $norm, [StringComparison]::OrdinalIgnoreCase))
+    return ($matchesExe -or $matchesRoot)
+}
+
 function Set-LdcShortcuts {
     param(
         [Parameter(Mandatory = $true)][string]$Target,
@@ -218,28 +242,31 @@ function Set-LdcShortcuts {
         [switch]$StartMenu
     )
     $norm = [IO.Path]::GetFullPath($Target).TrimEnd([char]92)
+    $leaf = Split-Path -Leaf $norm
     $guiExe = Join-Path $norm 'GUI\LocalDC.Gui.exe'
     $argsStr = '--root "' + $norm + '"'
     $shell = New-Object -ComObject WScript.Shell
-    if ($Desktop) {
-        $lnkPath = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Local Desktop Commander.lnk'
-        $s = $shell.CreateShortcut($lnkPath)
-        $s.TargetPath = $guiExe
-        $s.Arguments = $argsStr
-        $s.WorkingDirectory = $norm
-        $s.Description = 'Local Desktop Commander'
-        $s.Save()
-        Write-Output ('SHORTCUT_CREATED ' + $lnkPath)
-    }
+    $targets = @()
+    if ($Desktop) { $targets += [pscustomobject]@{ Dir = [Environment]::GetFolderPath('Desktop'); Base = 'Local Desktop Commander' } }
     if ($StartMenu) {
         $dir = Join-Path ([Environment]::GetFolderPath('Programs')) 'Local Desktop Commander'
         $null = [IO.Directory]::CreateDirectory($dir)
-        $lnkPath = Join-Path $dir 'Local Desktop Commander.lnk'
+        $targets += [pscustomobject]@{ Dir = $dir; Base = 'Local Desktop Commander' }
+    }
+    foreach ($entry in $targets) {
+        $lnkPath = Join-Path $entry.Dir ($entry.Base + '.lnk')
+        if (Test-Path -LiteralPath $lnkPath -PathType Leaf) {
+            $existing = $shell.CreateShortcut($lnkPath)
+            if (!(Test-LdcShortcutMatchesTarget $existing $norm)) {
+                $lnkPath = Join-Path $entry.Dir ($entry.Base + ' (' + $leaf + ').lnk')
+                Write-Output ('SHORTCUT_DISAMBIGUATED ' + $lnkPath)
+            }
+        }
         $s = $shell.CreateShortcut($lnkPath)
         $s.TargetPath = $guiExe
         $s.Arguments = $argsStr
         $s.WorkingDirectory = $norm
-        $s.Description = 'Local Desktop Commander'
+        $s.Description = 'Local Desktop Commander (' + $leaf + ')'
         $s.Save()
         Write-Output ('SHORTCUT_CREATED ' + $lnkPath)
     }
@@ -248,20 +275,21 @@ function Set-LdcShortcuts {
 function Remove-LdcShortcuts {
     param([Parameter(Mandatory = $true)][string]$Target)
     $norm = [IO.Path]::GetFullPath($Target).TrimEnd([char]92)
-    $expectedExe = Join-Path $norm 'GUI\LocalDC.Gui.exe'
     $shell = New-Object -ComObject WScript.Shell
-    $desktopLnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Local Desktop Commander.lnk'
+    $desktopDir = [Environment]::GetFolderPath('Desktop')
     $startDir = Join-Path ([Environment]::GetFolderPath('Programs')) 'Local Desktop Commander'
-    $startLnk = Join-Path $startDir 'Local Desktop Commander.lnk'
-    foreach ($lnkPath in @($desktopLnk, $startLnk)) {
+    $candidates = @()
+    if (Test-Path -LiteralPath $desktopDir -PathType Container) {
+        $candidates += @(Get-ChildItem -LiteralPath $desktopDir -Filter 'Local Desktop Commander*.lnk' -File -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName)
+    }
+    if (Test-Path -LiteralPath $startDir -PathType Container) {
+        $candidates += @(Get-ChildItem -LiteralPath $startDir -Filter 'Local Desktop Commander*.lnk' -File -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName)
+    }
+    foreach ($lnkPath in $candidates) {
         if (!(Test-Path -LiteralPath $lnkPath -PathType Leaf)) { continue }
         try {
             $s = $shell.CreateShortcut($lnkPath)
-            $t = [string]$s.TargetPath
-            $a = [string]$s.Arguments
-            $matchesExe = ($t -and [string]::Equals([IO.Path]::GetFullPath($t), $expectedExe, [StringComparison]::OrdinalIgnoreCase))
-            $matchesRoot = ($a -and $a.IndexOf($norm, [StringComparison]::OrdinalIgnoreCase) -ge 0)
-            if ($matchesExe -or $matchesRoot) {
+            if (Test-LdcShortcutMatchesTarget $s $norm) {
                 Remove-Item -LiteralPath $lnkPath -Force -ErrorAction SilentlyContinue
                 Write-Output ('SHORTCUT_REMOVED ' + $lnkPath)
             } else {
@@ -592,7 +620,11 @@ function Invoke-LdcFreshInstall {
         }
 
         $preserve = if ($isRestore) { Get-LdcUserStateSnapshot $targetRoot } else { @{} }
-        $stage = Join-Path ([IO.Path]::GetTempPath()) ('ldc-install-stage-' + [guid]::NewGuid().ToString('N').Substring(0, 12))
+        # Stage on the SAME VOLUME as $targetRoot so [IO.Directory]::Move never fails cross-volume (e.g. C:\Temp -> D:\).
+        $targetParent = Split-Path -Parent $targetRoot
+        if ($targetParent) { $null = [IO.Directory]::CreateDirectory($targetParent) }
+        $stageBase = if ($targetParent) { $targetParent } else { [IO.Path]::GetTempPath() }
+        $stage = Join-Path $stageBase ('.ldc-install-stage-' + [guid]::NewGuid().ToString('N').Substring(0, 12))
         Assert-LdcMaintPlainPath $stage
         $null = [IO.Directory]::CreateDirectory($stage)
         try {
@@ -607,7 +639,7 @@ function Invoke-LdcFreshInstall {
                 $pkg.Archive.Dispose()
             }
 
-            Test-LdcManifestSignature -StageDir $stage
+            Test-LdcManifestSignature -StageDir $stage -RequireFilesMap
 
             $normProvs = @($Providers | ForEach-Object { $_.ToLowerInvariant().Trim() } | Where-Object { $_ })
             $depsDirs = @('engine/upstream')
@@ -622,41 +654,95 @@ function Invoke-LdcFreshInstall {
                 }
             }
 
+            $targetExistedBefore = Test-Path -LiteralPath $targetRoot -PathType Container
+            $createdFiles = New-Object 'Collections.Generic.List[string]'
+            $movedPrevNm = New-Object 'Collections.Generic.List[object]'
+            $movedNewNm = New-Object 'Collections.Generic.List[string]'
             $null = [IO.Directory]::CreateDirectory($targetRoot)
-            $stagePrefixLen = [IO.Path]::GetFullPath($stage).TrimEnd([char]92).Length + 1
-            foreach ($item in (Get-ChildItem -LiteralPath $stage -File -Recurse -Force)) {
-                $rel = $item.FullName.Substring($stagePrefixLen).Replace('\', '/')
-                if ($rel -match '(?i)(^|/)node_modules(/|$)') { continue }
-                $dst = Resolve-LdcSafeRelativePath $targetRoot $rel
-                $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $dst))
-                if ($isRestore -and [IO.File]::Exists($dst)) { continue }
-                [IO.File]::Copy($item.FullName, $dst, $true)
-            }
-            if (!$SkipDependencyInstall) {
-                foreach ($d in $depsDirs) {
-                    $srcNm = Join-Path $stage ($d + '/node_modules')
-                    $dstNm = Resolve-LdcSafeRelativePath $targetRoot ($d + '/node_modules')
-                    if ([IO.Directory]::Exists($srcNm)) {
-                        if ([IO.Directory]::Exists($dstNm)) {
-                            [IO.Directory]::Move($dstNm, ($dstNm + '.prev-' + [guid]::NewGuid().ToString('N').Substring(0, 8)))
+            try {
+                $stagePrefixLen = [IO.Path]::GetFullPath($stage).TrimEnd([char]92).Length + 1
+                foreach ($item in (Get-ChildItem -LiteralPath $stage -File -Recurse -Force)) {
+                    $rel = $item.FullName.Substring($stagePrefixLen).Replace('\', '/')
+                    if ($rel -match '(?i)(^|/)node_modules(/|$)') { continue }
+                    $dst = Resolve-LdcSafeRelativePath $targetRoot $rel
+                    $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $dst))
+                    $dstExisted = [IO.File]::Exists($dst)
+                    # On restore, preserve user-editable docs (e.g. modified README) and user state;
+                    # ALWAYS refresh managed core program files to match the target release.
+                    if ($isRestore -and $dstExisted -and ($rel -match '(?i)^(?:README(?:\.zh-CN)?\.md|docs/)')) {
+                        Write-Output ('RESTORE_PRESERVED_DOC ' + $rel)
+                        continue
+                    }
+                    if (!$dstExisted) { $createdFiles.Add($dst) }
+                    [IO.File]::Copy($item.FullName, $dst, $true)
+                }
+                if (!$SkipDependencyInstall) {
+                    foreach ($d in $depsDirs) {
+                        $srcNm = Join-Path $stage ($d + '/node_modules')
+                        $dstNm = Resolve-LdcSafeRelativePath $targetRoot ($d + '/node_modules')
+                        if ([IO.Directory]::Exists($srcNm)) {
+                            $prevPath = $null
+                            if ([IO.Directory]::Exists($dstNm)) {
+                                $prevPath = $dstNm + '.prev-' + [guid]::NewGuid().ToString('N').Substring(0, 8)
+                                [IO.Directory]::Move($dstNm, $prevPath)
+                                $movedPrevNm.Add([pscustomobject]@{ Dst = $dstNm; Prev = $prevPath })
+                            }
+                            [IO.Directory]::Move($srcNm, $dstNm)
+                            $movedNewNm.Add($dstNm)
                         }
-                        [IO.Directory]::Move($srcNm, $dstNm)
                     }
                 }
-            }
 
-            $regSrc = Join-Path $targetRoot 'management/versions.example.json'
-            $regDst = Join-Path $targetRoot 'management/versions.json'
-            if (!(Test-Path -LiteralPath $regDst) -and (Test-Path -LiteralPath $regSrc)) {
-                [IO.File]::Copy($regSrc, $regDst, $false)
-            }
-            $null = [IO.Directory]::CreateDirectory((Join-Path $targetRoot 'engine/workspace'))
+                # Verify core program files match the release manifest after commit.
+                $stageManifest = [IO.File]::ReadAllText((Join-Path $stage 'LDC-RELEASE-MANIFEST.json')) | ConvertFrom-Json
+                foreach ($coreRel in @('GUI/LocalDC.Gui.exe', 'management/LDC-CLI.ps1', 'management/LDC-Maintenance.ps1', 'engine/stdio.mjs', 'transports/gemini/host.mjs')) {
+                    if ($stageManifest.files.PSObject.Properties[$coreRel]) {
+                        $coreDst = Resolve-LdcSafeRelativePath $targetRoot $coreRel
+                        $expectedCoreHash = ([string]$stageManifest.files.$coreRel).ToLowerInvariant()
+                        if (![IO.File]::Exists($coreDst) -or (Get-LdcFileSha256 $coreDst) -cne $expectedCoreHash) {
+                            throw ('CORE_PROGRAM_VERIFY_FAILED: ' + $coreRel)
+                        }
+                    }
+                }
 
-            if ($normProvs -contains 'gemini') { [IO.File]::WriteAllText((Join-Path $targetRoot 'management/gemini.initialized'), '1') }
-            if ($normProvs -contains 'claude') { [IO.File]::WriteAllText((Join-Path $targetRoot 'management/claude.initialized'), '1') }
+                $regSrc = Join-Path $targetRoot 'management/versions.example.json'
+                $regDst = Join-Path $targetRoot 'management/versions.json'
+                if (!(Test-Path -LiteralPath $regDst) -and (Test-Path -LiteralPath $regSrc)) {
+                    [IO.File]::Copy($regSrc, $regDst, $false)
+                    $createdFiles.Add($regDst)
+                }
+                $null = [IO.Directory]::CreateDirectory((Join-Path $targetRoot 'engine/workspace'))
 
-            if ($isRestore) {
-                Assert-LdcUserStatePreserved $targetRoot $preserve
+                if ($normProvs -contains 'gemini') { [IO.File]::WriteAllText((Join-Path $targetRoot 'management/gemini.initialized'), '1') }
+                if ($normProvs -contains 'claude') { [IO.File]::WriteAllText((Join-Path $targetRoot 'management/claude.initialized'), '1') }
+
+                if ($isRestore) {
+                    Assert-LdcUserStatePreserved $targetRoot $preserve
+                }
+
+                # Commit succeeded: clean up any old node_modules backups.
+                foreach ($moved in $movedPrevNm) {
+                    if ([IO.Directory]::Exists($moved.Prev)) {
+                        try { [IO.Directory]::Delete($moved.Prev, $true) } catch { Write-Warning ('PREV_NM_CLEANUP_WARNING: ' + $moved.Prev) }
+                    }
+                }
+            } catch {
+                # Roll back partial commit so the target remains clean and immediately retryable.
+                foreach ($nm in $movedNewNm) {
+                    if ([IO.Directory]::Exists($nm)) { try { [IO.Directory]::Delete($nm, $true) } catch { } }
+                }
+                foreach ($moved in $movedPrevNm) {
+                    if ([IO.Directory]::Exists($moved.Prev) -and ![IO.Directory]::Exists($moved.Dst)) {
+                        try { [IO.Directory]::Move($moved.Prev, $moved.Dst) } catch { }
+                    }
+                }
+                foreach ($f in $createdFiles) {
+                    if ([IO.File]::Exists($f)) { try { [IO.File]::Delete($f) } catch { } }
+                }
+                if (!$isRestore -and !$targetExistedBefore -and [IO.Directory]::Exists($targetRoot)) {
+                    try { [IO.Directory]::Delete($targetRoot, $true) } catch { }
+                }
+                throw
             }
 
             if ($CreateDesktopShortcut -or $CreateStartMenuShortcut) {

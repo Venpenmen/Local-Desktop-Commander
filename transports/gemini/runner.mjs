@@ -109,12 +109,15 @@ export class GeminiRunner {
       if (processAlive(pid)) throw Error('INSTANCE_BUSY');
     }
     if (pidCandidates.length === 0) {
-      // No PID evidence in host.json/state.json: verify via OS process list and fail closed if unknown.
+      // No PID evidence in host.json/state.json: match BOTH joined instance path AND split --runtime/--instance args.
+      // Fail closed (INSTANCE_LOCK_UNREADABLE) if the OS query fails.
       try {
-        const escaped = this.instance.replaceAll("'", "''");
+        const escapedInstance = this.instance.replaceAll("'", "''");
+        const escapedRuntime = this.runtime.replaceAll("'", "''");
+        const escapedId = this.id.replaceAll("'", "''");
         const psOut = execFileSync('powershell.exe', [
           '-NoProfile', '-NonInteractive', '-Command',
-          `$env:PSModulePath=$PSHOME+'\\Modules';$p=@(Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction Stop | Where-Object { $_.ProcessId -ne ${process.pid} -and $_.CommandLine -and $_.CommandLine.IndexOf('${escaped}',[StringComparison]::OrdinalIgnoreCase) -ge 0 });$p.Count`
+          `$env:PSModulePath=$PSHOME+'\\Modules';$p=@(Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction Stop | Where-Object { $_.ProcessId -ne ${process.pid} -and $_.CommandLine -and ( ($_.CommandLine.IndexOf('${escapedInstance}',[StringComparison]::OrdinalIgnoreCase) -ge 0) -or ($_.CommandLine.IndexOf('${escapedRuntime}',[StringComparison]::OrdinalIgnoreCase) -ge 0 -and $_.CommandLine -match '(?i)--instance\\s+"?${escapedId}"?(?:\\s|$)') ) });$p.Count`
         ], { windowsHide: true, encoding: 'utf8', timeout: 8000, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
         const count = Number.parseInt(psOut, 10);
         if (!Number.isFinite(count)) throw Error('INSTANCE_LOCK_UNREADABLE');

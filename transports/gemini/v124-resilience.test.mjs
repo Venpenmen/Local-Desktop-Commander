@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -255,6 +256,32 @@ test('GeminiRunner recovers from all-zero owner.lock and rejects non-zero garbag
     writeFileSync(runner.lockFile, '{corrupt-json');
     assert.throws(() => runner.acquireOwner(), /INSTANCE_LOCK_UNREADABLE/);
   } finally {
+    rmSync(runtime, { recursive: true, force: true });
+  }
+});
+
+test('GeminiRunner refuses all-zero owner.lock recovery when live Host uses split --runtime and --instance args', async () => {
+  const runtime = mkdtempSync(join(tmpdir(), 'ldc-runner-split-'));
+  let holder = null;
+  try {
+    const id = 'split-host-test';
+    const runner = new GeminiRunner(runtime, { id });
+    const dummyScript = join(runtime, 'dummy-host.mjs');
+    writeFileSync(dummyScript, 'setTimeout(()=>{}, 15000);');
+    // Spawn a real dummy node.exe with split --runtime and --instance arguments (like LDC-Gemini/Claude.ps1).
+    holder = spawn(process.execPath, [dummyScript, '--runtime', runner.runtime, '--instance', id], {
+      windowsHide: true,
+      stdio: 'ignore'
+    });
+    await sleep(400);
+    writeFileSync(runner.lockFile, Buffer.alloc(48, 0));
+    assert.throws(() => runner.tryRecoverCorruptLock(true), /INSTANCE_BUSY/);
+    assert.ok(existsSync(runner.lockFile));
+  } finally {
+    if (holder && holder.exitCode === null) {
+      try { holder.kill(); } catch {}
+      await sleep(150);
+    }
     rmSync(runtime, { recursive: true, force: true });
   }
 });

@@ -69,14 +69,23 @@ internal static class MaintenanceBridge
     }
 
     /// <summary>
-    /// Verifies the package SHA-256 BEFORE opening the archive or extracting any maintenance code.
+    /// Verifies the package SHA-256 and extracts maintenance code from the SAME open FileStream
+    /// (zero TOCTOU between verification and extraction).
     /// </summary>
     public static string? ExtractMaintenanceScriptFromZip(string zipPath, string expectedSha256, out string? tempDir)
     {
         tempDir = null;
-        VerifyZipSha256(zipPath, expectedSha256);
+        if (!File.Exists(zipPath)) throw new FileNotFoundException("发行包 ZIP 不存在。", zipPath);
+        if (!IsValidSha256(expectedSha256))
+            throw new InvalidDataException("期望的 SHA-256 必须是 64 位十六进制字符串。");
 
-        using var zip = ZipFile.OpenRead(zipPath);
+        using var stream = new FileStream(zipPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var actualHex = Convert.ToHexString(SHA256.HashData(stream));
+        if (!string.Equals(actualHex, expectedSha256.Trim(), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("PACKAGE_SHA_MISMATCH：发行包 SHA-256 校验失败，拒绝解压或执行包内任何代码。");
+
+        stream.Position = 0;
+        using var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: false);
         var maintEntry = zip.GetEntry("management/LDC-Maintenance.ps1") ?? zip.GetEntry("management\\LDC-Maintenance.ps1");
         if (maintEntry is null) return null;
 
