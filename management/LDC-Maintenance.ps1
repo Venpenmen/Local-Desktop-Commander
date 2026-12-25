@@ -425,7 +425,7 @@ function Invoke-LdcOfflineUpgrade {
                     [IO.Compression.ZipFileExtensions]::ExtractToFile($row.entry, $tmp, $false)
                     $row.sha256 = Get-LdcFileSha256 $tmp
                 }
-                Test-LdcManifestSignature -StageDir $stage -PublicKeyPath $PublicKeyPath -RequireSignature:$RequireSignature
+                Test-LdcManifestSignature -StageDir $stage -PublicKeyPath $PublicKeyPath -RequireSignature:$RequireSignature -RequireFilesMap
                 $publicManifest = Join-Path $stage 'LDC-RELEASE-MANIFEST.json'
                 $releaseVersion = if (Test-Path -LiteralPath $publicManifest) {
                     [string](([IO.File]::ReadAllText($publicManifest) | ConvertFrom-Json).version)
@@ -583,7 +583,8 @@ function Invoke-LdcFreshInstall {
         [string[]]$Providers = @('chatgpt', 'gemini', 'claude'),
         [switch]$CreateDesktopShortcut,
         [switch]$CreateStartMenuShortcut,
-        [switch]$SkipDependencyInstall
+        [switch]$SkipDependencyInstall,
+        [switch]$TestFailDuringCommit
     )
     $targetRoot = [IO.Path]::GetFullPath($Target).TrimEnd([char]92)
     $zipPath = [IO.Path]::GetFullPath($PackageZip)
@@ -655,17 +656,41 @@ function Invoke-LdcFreshInstall {
             }
 
             $targetExistedBefore = Test-Path -LiteralPath $targetRoot -PathType Container
+            $rollbackBackup = Join-Path $stage '.rollback-backup'
             $createdFiles = New-Object 'Collections.Generic.List[string]'
+            $overwrittenFiles = New-Object 'Collections.Generic.List[object]'
+            $createdDirs = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
             $movedPrevNm = New-Object 'Collections.Generic.List[object]'
             $movedNewNm = New-Object 'Collections.Generic.List[string]'
+            $initFlagSnapshots = @()
+            foreach ($flagName in @('management/gemini.initialized', 'management/claude.initialized')) {
+                $flagPath = Resolve-LdcSafeRelativePath $targetRoot $flagName
+                $flagExisted = [IO.File]::Exists($flagPath)
+                $flagContent = if ($flagExisted) { [IO.File]::ReadAllBytes($flagPath) } else { $null }
+                $initFlagSnapshots += [pscustomobject]@{ Path = $flagPath; Existed = $flagExisted; Content = $flagContent }
+            }
+            function Track-And-CreateDir([string]$DirPath) {
+                $cur = [IO.Path]::GetFullPath($DirPath).TrimEnd([char]92)
+                $toCreate = New-Object 'Collections.Generic.List[string]'
+                while ($cur -and $cur.Length -gt $targetRoot.Length -and ![IO.Directory]::Exists($cur)) {
+                    $toCreate.Add($cur)
+                    $parent = Split-Path -Parent $cur
+                    if (!$parent -or $parent -eq $cur) { break }
+                    $cur = $parent.TrimEnd([char]92)
+                }
+                if (![IO.Directory]::Exists($DirPath)) {
+                    $null = [IO.Directory]::CreateDirectory($DirPath)
+                }
+                foreach ($d in $toCreate) { $null = $createdDirs.Add($d) }
+            }
             $null = [IO.Directory]::CreateDirectory($targetRoot)
             try {
                 $stagePrefixLen = [IO.Path]::GetFullPath($stage).TrimEnd([char]92).Length + 1
                 foreach ($item in (Get-ChildItem -LiteralPath $stage -File -Recurse -Force)) {
                     $rel = $item.FullName.Substring($stagePrefixLen).Replace('\', '/')
-                    if ($rel -match '(?i)(^|/)node_modules(/|$)') { continue }
+                    if ($rel -match '(?i)(^|/)node_modules(/|$)' -or $rel -like '.rollback-backup/*') { continue }
                     $dst = Resolve-LdcSafeRelativePath $targetRoot $rel
-                    $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $dst))
+                    Track-And-CreateDir (Split-Path -Parent $dst)
                     $dstExisted = [IO.File]::Exists($dst)
                     # On restore, preserve user-editable docs (e.g. modified README) and user state;
                     # ALWAYS refresh managed core program files to match the target release.
@@ -673,9 +698,17 @@ function Invoke-LdcFreshInstall {
                         Write-Output ('RESTORE_PRESERVED_DOC ' + $rel)
                         continue
                     }
-                    if (!$dstExisted) { $createdFiles.Add($dst) }
+                    if (!$dstExisted) {
+                        $createdFiles.Add($dst)
+                    } else {
+                        $bkPath = Join-Path $rollbackBackup ($rel.Replace('/', [IO.Path]::DirectorySeparatorChar))
+                        $null = [IO.Directory]::CreateDirectory((Split-Path -Parent $bkPath))
+                        [IO.File]::Copy($dst, $bkPath, $true)
+                        $overwrittenFiles.Add([pscustomobject]@{ Dst = $dst; Backup = $bkPath })
+                    }
                     [IO.File]::Copy($item.FullName, $dst, $true)
                 }
+                if ($TestFailDuringCommit) { throw 'INJECTED_COMMIT_FAILURE' }
                 if (!$SkipDependencyInstall) {
                     foreach ($d in $depsDirs) {
                         $srcNm = Join-Path $stage ($d + '/node_modules')
@@ -687,15 +720,16 @@ function Invoke-LdcFreshInstall {
                                 [IO.Directory]::Move($dstNm, $prevPath)
                                 $movedPrevNm.Add([pscustomobject]@{ Dst = $dstNm; Prev = $prevPath })
                             }
+                            Track-And-CreateDir (Split-Path -Parent $dstNm)
                             [IO.Directory]::Move($srcNm, $dstNm)
                             $movedNewNm.Add($dstNm)
                         }
                     }
                 }
 
-                # Verify core program files match the release manifest after commit.
+                # Verify ALL unified RequiredFiles match the release manifest after commit.
                 $stageManifest = [IO.File]::ReadAllText((Join-Path $stage 'LDC-RELEASE-MANIFEST.json')) | ConvertFrom-Json
-                foreach ($coreRel in @('GUI/LocalDC.Gui.exe', 'management/LDC-CLI.ps1', 'management/LDC-Maintenance.ps1', 'engine/stdio.mjs', 'transports/gemini/host.mjs')) {
+                foreach ($coreRel in (Get-LdcReleaseSpec).RequiredFiles) {
                     if ($stageManifest.files.PSObject.Properties[$coreRel]) {
                         $coreDst = Resolve-LdcSafeRelativePath $targetRoot $coreRel
                         $expectedCoreHash = ([string]$stageManifest.files.$coreRel).ToLowerInvariant()
@@ -711,7 +745,7 @@ function Invoke-LdcFreshInstall {
                     [IO.File]::Copy($regSrc, $regDst, $false)
                     $createdFiles.Add($regDst)
                 }
-                $null = [IO.Directory]::CreateDirectory((Join-Path $targetRoot 'engine/workspace'))
+                Track-And-CreateDir (Join-Path $targetRoot 'engine/workspace')
 
                 if ($normProvs -contains 'gemini') { [IO.File]::WriteAllText((Join-Path $targetRoot 'management/gemini.initialized'), '1') }
                 if ($normProvs -contains 'claude') { [IO.File]::WriteAllText((Join-Path $targetRoot 'management/claude.initialized'), '1') }
@@ -727,20 +761,52 @@ function Invoke-LdcFreshInstall {
                     }
                 }
             } catch {
-                # Roll back partial commit so the target remains clean and immediately retryable.
+                $origErr = $_.Exception.Message
+                $rollbackErrors = New-Object 'Collections.Generic.List[string]'
                 foreach ($nm in $movedNewNm) {
-                    if ([IO.Directory]::Exists($nm)) { try { [IO.Directory]::Delete($nm, $true) } catch { } }
+                    if ([IO.Directory]::Exists($nm)) {
+                        try { [IO.Directory]::Delete($nm, $true) } catch { $rollbackErrors.Add("rm-new-nm:${nm}") }
+                    }
                 }
                 foreach ($moved in $movedPrevNm) {
                     if ([IO.Directory]::Exists($moved.Prev) -and ![IO.Directory]::Exists($moved.Dst)) {
-                        try { [IO.Directory]::Move($moved.Prev, $moved.Dst) } catch { }
+                        try { [IO.Directory]::Move($moved.Prev, $moved.Dst) } catch { $rollbackErrors.Add("restore-nm:$($moved.Dst)") }
+                    }
+                }
+                foreach ($ov in $overwrittenFiles) {
+                    if ([IO.File]::Exists($ov.Backup)) {
+                        try { [IO.File]::Copy($ov.Backup, $ov.Dst, $true) } catch { $rollbackErrors.Add("restore-file:$($ov.Dst)") }
                     }
                 }
                 foreach ($f in $createdFiles) {
-                    if ([IO.File]::Exists($f)) { try { [IO.File]::Delete($f) } catch { } }
+                    if ([IO.File]::Exists($f)) {
+                        try { [IO.File]::Delete($f) } catch { $rollbackErrors.Add("rm-file:${f}") }
+                    }
                 }
-                if (!$isRestore -and !$targetExistedBefore -and [IO.Directory]::Exists($targetRoot)) {
-                    try { [IO.Directory]::Delete($targetRoot, $true) } catch { }
+                foreach ($snap in $initFlagSnapshots) {
+                    try {
+                        if ($snap.Existed) {
+                            $flagDir = Split-Path -Parent $snap.Path
+                            if (![IO.Directory]::Exists($flagDir)) { $null = [IO.Directory]::CreateDirectory($flagDir) }
+                            [IO.File]::WriteAllBytes($snap.Path, $snap.Content)
+                        } elseif ([IO.File]::Exists($snap.Path)) {
+                            [IO.File]::Delete($snap.Path)
+                        }
+                    } catch {
+                        $rollbackErrors.Add("restore-flag:$($snap.Path)")
+                    }
+                }
+                foreach ($d in ($createdDirs | Sort-Object -Property Length -Descending)) {
+                    if ([IO.Directory]::Exists($d) -and @(Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue).Count -eq 0) {
+                        try { [IO.Directory]::Delete($d, $false) } catch { $rollbackErrors.Add("rm-dir:${d}") }
+                    }
+                }
+                if (!$isRestore -and !$targetExistedBefore -and [IO.Directory]::Exists($targetRoot) -and
+                    @(Get-ChildItem -LiteralPath $targetRoot -Force -ErrorAction SilentlyContinue).Count -eq 0) {
+                    try { [IO.Directory]::Delete($targetRoot, $false) } catch { $rollbackErrors.Add("rm-target:${targetRoot}") }
+                }
+                if ($rollbackErrors.Count -gt 0) {
+                    throw ('ROLLBACK_INCOMPLETE: ' + ($rollbackErrors -join '; ') + ' | ORIGINAL: ' + $origErr)
                 }
                 throw
             }

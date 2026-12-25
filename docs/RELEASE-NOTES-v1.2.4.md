@@ -18,7 +18,7 @@
   - 关键落盘（`owner.lock`、`.named-owners/*.json`、`cloudflare-named-owner.json`、`state.json`、`*.dpapi`）统一补充 `fsyncSync` + 原子替换以降低异常断电损坏概率；
   - 全 `0x00` 字节损坏的 `owner.lock` / `.named-owners/*.json` / 临时文件在保守确认无存活进程且非未知状态后自动清理重建并记录 `recovered-corrupt-lock` 审计事件（非零损坏 JSON 与归属不明状态仍严格拒绝）；全零损坏的 `oauth-state.dpapi` 返回明确错误码 `OAUTH_STATE_CORRUPTED`。
 - **发行包校验与信任边界**：当前正式模式采用「可信 SHA-256 前置校验（`LocalDC-Setup.exe` 解压或执行任何包内代码前先验包）+ `LDC-RELEASE-MANIFEST.json` 逐文件精确集合双向校验」。仓库内置零依赖 `management/release-signature.mjs`（Ed25519），待后续独立发行签名密钥就绪后启用强制签名模式。
-- **Windows 图形化安装与维护向导（`LocalDC-Setup.exe`）**：新增单文件自包含 WPF 向导，支持全新安装 / 恢复安装、修复与增配通道、离线事务升级与安全卸载（多实例快捷方式按目标实例归属核验）。
+- **Windows 图形化安装与维护向导（`LocalDC-Setup.exe`）**：提供单文件 All-in-One WPF 向导，内置完整 v1.2.4 发行包及编译期钉死 SHA-256，无需额外下载或手动解压 ZIP（支持跟随系统 / 浅色 / 深色三态主题、全新安装 / 恢复安装、修复增配、离线升级与安全卸载）。首次安装仍需满足 Node.js 20+ 运行环境与 npm 依赖获取条件。
 
 ### 安全与架构边界
 - 保持 **Gemini 与 Claude 双隧道独立隔离**（各用独立 Cloudflare Named Tunnel、子域名、DPAPI 凭据与授权根）。
@@ -41,7 +41,7 @@
   - `fsyncSync` + atomic rename for critical lock/state/DPAPI writes to reduce corruption risk on sudden power loss;
   - Conservative self-healing of all-zero `owner.lock`, `.named-owners/*.json`, and transient files only when no owning PID is alive and OS process checks succeed (`recovered-corrupt-lock` audit event; non-zero corrupt JSON and unknown states remain rejected); explicit `OAUTH_STATE_CORRUPTED` error for all-zero `oauth-state.dpapi`.
 - **Package Verification & Trust Boundary**: Current releases use trusted SHA-256 pre-verification (`LocalDC-Setup.exe` verifies the ZIP before extracting or running any bundled code) plus strict bidirectional `LDC-RELEASE-MANIFEST.json` file-set verification. The zero-dependency `management/release-signature.mjs` (Ed25519) helper is included for future signed releases once an independent signing key is provisioned.
-- **Graphical Installer & Maintenance Wizard (`LocalDC-Setup.exe`)**: Added a single-file self-contained WPF wizard covering Fresh/Restore Install, Repair/Add-Provider, Offline Upgrade, and Safe Uninstall (with instance-scoped shortcut removal).
+- **Graphical Installer & Maintenance Wizard (`LocalDC-Setup.exe`)**: Provides a single-file All-in-One WPF wizard bundling the full v1.2.4 release package and its pinned SHA-256 (no separate ZIP download or extraction required), with System/Light/Dark themes covering Fresh/Restore Install, Repair/Add-Provider, Offline Upgrade, and Safe Uninstall (instance-scoped shortcuts). First-time dependency installation still requires Node.js 20+ and npm package availability.
 
 ### Boundaries & Deferred Items
 - **Dual-tunnel isolation** for Gemini and Claude is intentionally preserved (separate Named Tunnels, subdomains, DPAPI credentials, and authorized roots).
