@@ -12,6 +12,10 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        ThemeSelector.SelectedValuePath = "Tag";
+        ThemeSelector.SelectedValue = ThemeManager.Choice.ToString();
+        SourceInitialized += (_, _) => ThemeManager.ApplyWindowChrome(this);
+
         var defaultTarget = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "LocalDC-GUI");
         InstallTargetBox.Text = defaultTarget;
         RepairTargetBox.Text = defaultTarget;
@@ -100,6 +104,16 @@ public partial class MainWindow : Window
             Filter = "ZIP 发行包 (*.zip)|*.zip|所有文件 (*.*)|*.*"
         };
         return dialog.ShowDialog() == true ? dialog.FileName : null;
+    }
+
+    private void ThemeSelector_Changed(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
+    {
+        if (ThemeSelector?.SelectedItem is System.Windows.Controls.ComboBoxItem item &&
+            Enum.TryParse<ThemeChoice>(item.Tag?.ToString(), out var choice))
+        {
+            ThemeManager.SetChoice(choice);
+            ThemeManager.ApplyWindowChrome(this);
+        }
     }
 
     private void BrowseInstallTarget_Click(object sender, RoutedEventArgs e) { if (PickFolder(InstallTargetBox.Text) is { } p) InstallTargetBox.Text = p; }
