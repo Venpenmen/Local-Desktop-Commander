@@ -1,4 +1,4 @@
-# Local Desktop Commander v1.2.4 — Windows GUI Stable
+# Local Desktop Commander v1.2.5 — Windows GUI Stable
 
 **English** · [简体中文](README.zh-CN.md)
 
@@ -22,8 +22,8 @@ Local Desktop Commander (LDC) connects **ChatGPT, Gemini, and Claude** to Window
 ## Quick start
 
 Download from the [latest stable Windows x64 release](https://github.com/Venpenmen/Local-Desktop-Commander/releases/latest):
-- **Recommended for new users:** `LocalDC-Setup-v1.2.4-x64.exe` (All-in-One graphical installer; includes the full release package).
-- **Portable / offline upgrade:** `LDC-v1.2.4-Windows-x64.zip`.
+- **Recommended for new users:** `LocalDC-Setup-v1.2.5-x64.exe` (All-in-One graphical installer; includes the full release package).
+- **Portable / offline upgrade:** `LDC-v1.2.5-Windows-x64.zip`.
 
 Requirements: Windows x64, [Node.js](https://nodejs.org/en/download/) 20 or newer (prefer a supported LTS), npm dependency access, and an AI account eligible for custom MCP apps. The GUI and Setup wizard are self-contained (no separate .NET runtime required).
 
@@ -63,6 +63,6 @@ Client eligibility depends on account and workspace. Network changes can disrupt
 
 ## Development and license
 
-See [release notes](docs/RELEASE-NOTES-v1.2.4.md), [tool catalog](docs/tools.md), [management API](docs/management-api.md), [transport contracts](docs/transport-extensions.md), [security](SECURITY.md), and [third-party notices](THIRD_PARTY_NOTICES.md). Build and test helpers are in `scripts/`.
+See [release notes](docs/RELEASE-NOTES-v1.2.5.md), [tool catalog](docs/tools.md), [management API](docs/management-api.md), [transport contracts](docs/transport-extensions.md), [security](SECURITY.md), and [third-party notices](THIRD_PARTY_NOTICES.md). Build and test helpers are in `scripts/`.
 
 LDC original code is MIT-licensed, copyright 2026 Venpenmen. Upstream and third-party notices are retained.

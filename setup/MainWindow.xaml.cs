@@ -231,7 +231,7 @@ public partial class MainWindow : Window
         {
             if (useEmbedded)
             {
-                AppendLog("正在释放并自检内置 v1.2.4 发行包...");
+                AppendLog("正在释放并自检内置 v1.2.5 发行包...");
                 (zip, sha) = MaintenanceBridge.MaterializeEmbeddedPayload(out payloadTempDir);
             }
             await ExecuteMaintenanceAsync("全新安装 / 恢复安装", zip, sha, null, preferZipScript: true, _ =>
@@ -278,7 +278,7 @@ public partial class MainWindow : Window
         {
             if (useEmbedded)
             {
-                AppendLog("正在释放并自检内置 v1.2.4 发行包...");
+                AppendLog("正在释放并自检内置 v1.2.5 发行包...");
                 (zip, sha) = MaintenanceBridge.MaterializeEmbeddedPayload(out payloadTempDir);
             }
             await ExecuteMaintenanceAsync("离线事务升级", zip, sha, target, preferZipScript: true, _ =>

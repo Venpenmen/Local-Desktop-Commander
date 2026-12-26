@@ -80,6 +80,10 @@ v1.2.2（Multi-Client Integration & Usability）计划分三个里程碑推进�
 - **启动提速与断电锁文件自愈**：`verifyNamedPublic` 并发探针、双 PID `Win32_Process` 批查、`validateRoot` 缓存、`cloudflared` 验签缓存、`cloudflare-named` 两阶段就绪（`asyncPublicProbe: true`）；关键文件落盘补 `fsyncSync`，全零锁/临时文件在确认无存活进程后自愈并记 `recovered-corrupt-lock`，全零 `oauth-state.dpapi` 明确报 `OAUTH_STATE_CORRUPTED`。
 - **保持双隧道独立隔离**：Gemini 与 Claude 继续各自使用独立 Cloudflare Named Tunnel、子域名、DPAPI 凭据与授权根。
 
+### v1.2.5 图标补丁（已完成，待发行授权）
+
+- **统一新版像素图标**：纳入 `assets/icons/LDC_WitherStorm_Pixel.ico`（7 尺寸）与 `LDC_WitherStorm_Pixel.png`，统一替换 `LocalDC.Gui.exe`、主窗口与任务栏、`LocalDC-Setup.exe` 及快捷方式图标，并在升级后自动刷新快捷方式与 Windows 图标缓存（`SHChangeNotify`）。应用内在线自动下载与升级顺延至 `v1.2.6`。
+
 ### v1.2.1 N1 验收补充
 
 自动中继仅服务 ChatGPT 内置 p6。两端不共享备用配置。GUI 仅在控制面连续失败、当前路径重新验证成功且两次确认空闲时可请求自动重启。覆盖此前一律人工重启的要求。未知或忙碌时仍需人工确认。旧外置中继由用户核实身份后显式切回自动。真实出口、休眠及官方客户端仍需单独验收。

@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [switch]$SkipGuiPublish,
-    [ValidatePattern('^[A-Za-z0-9._-]{10,64}$')][string]$CandidateId = 'LDC-v1.2.4-Windows-x64',
+    [ValidatePattern('^[A-Za-z0-9._-]{10,64}$')][string]$CandidateId = 'LDC-v1.2.5-Windows-x64',
     [string]$OutputDirectory,
     [string]$SigningKeyPath,
     [switch]$StableRelease
@@ -10,10 +10,10 @@ param(
 $ErrorActionPreference = 'Stop'
 $project = [IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
 if ($StableRelease) {
-    if ($CandidateId -ne 'LDC-v1.2.4-Windows-x64' -or $SkipGuiPublish) { throw 'INVALID_STABLE_RELEASE_BUILD' }
+    if ($CandidateId -ne 'LDC-v1.2.5-Windows-x64' -or $SkipGuiPublish) { throw 'INVALID_STABLE_RELEASE_BUILD' }
     if (@(& git -C $project status --porcelain).Count -gt 0 -or $LASTEXITCODE -ne 0) { throw 'STABLE_RELEASE_REQUIRES_CLEAN_SOURCE' }
 }
-if (!$OutputDirectory) { $OutputDirectory = Join-Path $project 'dist/v1.2.4' }
+if (!$OutputDirectory) { $OutputDirectory = Join-Path $project 'dist/v1.2.5' }
 $OutputDirectory = [IO.Path]::GetFullPath($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)).TrimEnd('\', '/')
 $stage = [IO.Path]::GetFullPath((Join-Path $OutputDirectory $CandidateId)).TrimEnd('\', '/')
 $zip = [IO.Path]::GetFullPath((Join-Path $OutputDirectory ($CandidateId + '.zip')))
@@ -74,8 +74,8 @@ foreach ($cmd in @('Setup-LDC-GUI.cmd', 'Start-LDC-GUI.cmd', 'LDC-Manager.cmd', 
     [IO.File]::Copy($file, (Join-Path $stage $cmd), $false)
 }
 
-$is124 = ($CandidateId -eq 'LDC-v1.2.4-Windows-x64')
-if ($is124) {
+$is125 = ($CandidateId -eq 'LDC-v1.2.5-Windows-x64')
+if ($is125) {
     $upgradeLauncher = Join-Path $PSScriptRoot 'Upgrade-Existing-LDC-GUI.cmd'
     [IO.File]::Copy($upgradeLauncher, (Join-Path $stage 'Upgrade-Existing-LDC-GUI.cmd'), $false)
     foreach ($doc in 'quick-start', 'setup-chatgpt', 'setup-gemini', 'setup-domain', 'troubleshooting-user') {
@@ -84,7 +84,7 @@ if ($is124) {
     foreach ($rel in @('transports/gemini/package.json', 'transports/gemini/package-lock.json',
         'transports/gemini/manifest.json', 'transports/claude/manifest.json',
         'transports/remote-mcp/profiles/gemini.mjs', 'transports/remote-mcp/profiles/claude.mjs',
-        'docs/RELEASE-NOTES-v1.2.4.md',
+        'docs/RELEASE-NOTES-v1.2.5.md',
         'docs/m1-gemini-unified-contract.md', 'docs/m2-observability.md')) {
         Add-File $rel
     }
@@ -119,27 +119,27 @@ foreach ($file in $preManifestFiles) {
 $metadata = [ordered]@{
     schema             = 1
     product            = 'Local Desktop Commander'
-    version            = $(if ($is124) { '1.2.4' } else { 'B7-RC' })
+    version            = $(if ($is125) { '1.2.5' } else { 'B7-RC' })
     status             = $(if ($StableRelease) { 'stable' } else { 'release-candidate' })
-    channel            = $(if ($is124 -and $StableRelease) { 'ChatGPT + Gemini + Claude Stable' } elseif ($is124) { 'ChatGPT + Gemini + Claude candidate' } else { 'ChatGPT Stable candidate' })
+    channel            = $(if ($is125 -and $StableRelease) { 'ChatGPT + Gemini + Claude Stable' } elseif ($is125) { 'ChatGPT + Gemini + Claude candidate' } else { 'ChatGPT Stable candidate' })
     originCommit       = $head
     sourceTreeDirty    = (@(& git -C $project status --porcelain).Count -gt 0)
     GUI                = 'win-x64/self-contained'
     requiresNode       = '20+'
-    supportedTransport = $(if ($is124) { @('openai', 'gemini', 'claude') } else { 'openai' })
-    gemini             = $(if ($is124) { 'integrated Web MCP transport' } else { 'independent Beta / no C6 or C7' })
+    supportedTransport = $(if ($is125) { @('openai', 'gemini', 'claude') } else { 'openai' })
+    gemini             = $(if ($is125) { 'integrated Web MCP transport' } else { 'independent Beta / no C6 or C7' })
     firstRun           = 'Setup-LDC-GUI.cmd'
     manager            = 'LDC-Manager.cmd'
     guiLauncher        = 'Start-LDC-GUI.cmd'
     updateLauncher     = 'Update-LDC-GUI.cmd'
     migrationLauncher  = 'Migrate-LDC-GUI.cmd'
 }
-if ($is124) {
+if ($is125) {
     . (Join-Path $project 'management/LDC-Maintenance.ps1')
     $metadata.retiredFiles = (Get-LdcReleaseSpec).RetiredFiles
     $metadata.files = $filesMap
 }
-$manifestName = if ($is124) { 'LDC-RELEASE-MANIFEST.json' } else { 'B7-RC-MANIFEST.json' }
+$manifestName = if ($is125) { 'LDC-RELEASE-MANIFEST.json' } else { 'B7-RC-MANIFEST.json' }
 $manifestPath = Join-Path $stage $manifestName
 [IO.File]::WriteAllText($manifestPath, ($metadata | ConvertTo-Json -Depth 10), (New-Object Text.UTF8Encoding($false)))
 

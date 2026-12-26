@@ -56,7 +56,8 @@ function Get-LdcReleaseSpec {
             @{ path = 'docs/RELEASE-NOTES-v1.2.0.md'; sha256 = '6F79398DCD41D74F4FD1EA484D076E740F46ABC9A685C1175E47C8A486C00EDA' },
             @{ path = 'docs/RELEASE-NOTES-v1.2.1.md'; sha256 = 'AECD9C0138634FA88B4B8E4792C1DBE8E56D4BFBB1303856DD97377CA17FC61B' },
             @{ path = 'docs/RELEASE-NOTES-v1.2.2.md'; sha256 = '03AD21D0AA7F5E6BE9E529373807F5B74F01581E69E3C92C8804B50B57131F17' },
-            @{ path = 'docs/RELEASE-NOTES-v1.2.3.md'; sha256 = '0E56901DFD9604D154E675150C9F156A3AC1570A639D66E198D065C4D0FA754E' }
+            @{ path = 'docs/RELEASE-NOTES-v1.2.3.md'; sha256 = '0E56901DFD9604D154E675150C9F156A3AC1570A639D66E198D065C4D0FA754E' },
+            @{ path = 'docs/RELEASE-NOTES-v1.2.4.md'; sha256 = '6C33A1440DA677EA8CF7FF269D55A6DB9DF9698DEE89324B612E73B8DC760E5B' }
         )
     }
 }
@@ -235,6 +236,57 @@ function Test-LdcShortcutMatchesTarget($Shortcut, [string]$TargetRoot) {
     return ($matchesExe -or $matchesRoot)
 }
 
+function Invoke-LdcShellIconRefresh {
+    try {
+        if (-not ('LdcShellNotify' -as [type])) {
+            Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class LdcShellNotify {
+    [DllImport("shell32.dll")]
+    public static extern void SHChangeNotify(int wEventId, uint uFlags, IntPtr dwItem1, IntPtr dwItem2);
+}
+"@ -ErrorAction Stop
+        }
+        [LdcShellNotify]::SHChangeNotify(0x08000000, 0x0000, [IntPtr]::Zero, [IntPtr]::Zero)
+    } catch {
+        # Best-effort Explorer icon cache refresh; never fail maintenance.
+    }
+}
+
+function Update-LdcExistingShortcutIcons {
+    param([Parameter(Mandatory = $true)][string]$Target)
+    $norm = [IO.Path]::GetFullPath($Target).TrimEnd([char]92)
+    $guiExe = Join-Path $norm 'GUI\LocalDC.Gui.exe'
+    $shell = New-Object -ComObject WScript.Shell
+    $desktopDir = [Environment]::GetFolderPath('Desktop')
+    $startDir = Join-Path ([Environment]::GetFolderPath('Programs')) 'Local Desktop Commander'
+    $candidates = @()
+    if (Test-Path -LiteralPath $desktopDir -PathType Container) {
+        $candidates += @(Get-ChildItem -LiteralPath $desktopDir -Filter 'Local Desktop Commander*.lnk' -File -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName)
+    }
+    if (Test-Path -LiteralPath $startDir -PathType Container) {
+        $candidates += @(Get-ChildItem -LiteralPath $startDir -Filter 'Local Desktop Commander*.lnk' -File -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName)
+    }
+    $updated = 0
+    foreach ($lnkPath in $candidates) {
+        if (!(Test-Path -LiteralPath $lnkPath -PathType Leaf)) { continue }
+        try {
+            $s = $shell.CreateShortcut($lnkPath)
+            if (Test-LdcShortcutMatchesTarget $s $norm) {
+                $s.IconLocation = "$guiExe,0"
+                $s.Save()
+                $updated++
+                Write-Output ('SHORTCUT_ICON_REFRESHED ' + $lnkPath)
+            }
+        } catch {
+            Write-Warning ('SHORTCUT_ICON_REFRESH_FAILED: ' + $lnkPath)
+        }
+    }
+    Invoke-LdcShellIconRefresh
+    if ($updated -gt 0) { Write-Output ('SHORTCUT_ICONS_REFRESHED count=' + $updated) }
+}
+
 function Set-LdcShortcuts {
     param(
         [Parameter(Mandatory = $true)][string]$Target,
@@ -266,10 +318,12 @@ function Set-LdcShortcuts {
         $s.TargetPath = $guiExe
         $s.Arguments = $argsStr
         $s.WorkingDirectory = $norm
+        $s.IconLocation = "$guiExe,0"
         $s.Description = 'Local Desktop Commander (' + $leaf + ')'
         $s.Save()
         Write-Output ('SHORTCUT_CREATED ' + $lnkPath)
     }
+    Invoke-LdcShellIconRefresh
 }
 
 function Remove-LdcShortcuts {
@@ -555,6 +609,11 @@ function Invoke-LdcOfflineUpgrade {
                     if ([IO.Directory]::Exists($stage)) { [IO.Directory]::Delete($stage, $true) }
                 } catch {
                     Write-Warning ('POST_COMMIT_CLEANUP_WARNING: ' + $_)
+                }
+                try {
+                    Update-LdcExistingShortcutIcons -Target $targetRoot
+                } catch {
+                    Write-Warning ('POST_COMMIT_ICON_REFRESH_WARNING: ' + $_)
                 }
                 Write-Output ('B7_SOFTWARE_UPDATE_PASS files=' + $written + ' version=' + $releaseVersion)
             } catch {

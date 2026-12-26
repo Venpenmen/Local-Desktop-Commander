@@ -7,11 +7,16 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <AssemblyName>LocalDC-Setup</AssemblyName>
-    <Version>1.2.4</Version>
-    <AssemblyVersion>1.2.4.0</AssemblyVersion>
-    <FileVersion>1.2.4.0</FileVersion>
+    <Version>1.2.5</Version>
+    <AssemblyVersion>1.2.5.0</AssemblyVersion>
+    <FileVersion>1.2.5.0</FileVersion>
     <Product>Local Desktop Commander Setup</Product>
+    <ApplicationIcon>..\assets\icons\LDC_WitherStorm_Pixel.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="..\assets\icons\LDC_WitherStorm_Pixel.ico" Link="assets\icons\LDC_WitherStorm_Pixel.ico" />
+  </ItemGroup>
 
   <ItemGroup Condition="'$(PayloadZipPath)' != '' And Exists('$(PayloadZipPath)') And '$(PayloadShaPath)' != '' And Exists('$(PayloadShaPath)')">
     <EmbeddedResource Include="$(PayloadZipPath)" LogicalName="LocalDC.Setup.payload.zip" />

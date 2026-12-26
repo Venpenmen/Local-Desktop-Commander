@@ -1,4 +1,4 @@
-# Local Desktop Commander v1.2.4 — Windows GUI 三端稳定版
+# Local Desktop Commander v1.2.5 — Windows GUI 三端稳定版
 
 [English](README.md) · **简体中文**
 
@@ -22,8 +22,8 @@ Local Desktop Commander（LDC）让 **ChatGPT、Gemini 与 Claude** 通过 MCP�
 ## 快速入门
 
 下载 [最新稳定版 Windows x64 发行包](https://github.com/Venpenmen/Local-Desktop-Commander/releases/latest)：
-- **推荐新手 / 首次安装：** `LocalDC-Setup-v1.2.4-x64.exe`（All-in-One 图形化安装器，内置完整发行包）。
-- **绿色版 / 离线升级：** `LDC-v1.2.4-Windows-x64.zip`。
+- **推荐新手 / 首次安装：** `LocalDC-Setup-v1.2.5-x64.exe`（All-in-One 图形化安装器，内置完整发行包）。
+- **绿色版 / 离线升级：** `LDC-v1.2.5-Windows-x64.zip`。
 
 运行环境：Windows x64、[Node.js](https://nodejs.org/en/download/) 20 或更新版本（推荐 LTS）、可用的 npm 依赖源，以及具备自定义 MCP 接入权限的 AI 账户。GUI 与安装向导均已自包含，无需另装 .NET 运行时。
 
@@ -63,6 +63,6 @@ ChatGPT 自动模式随内置 `p6` Tunnel 启动一个本机中继（`management
 
 ## 开发与许可证
 
-参见 [发行说明](docs/RELEASE-NOTES-v1.2.4.md)、[工具清单](docs/tools.md)、[管理 API](docs/management-api.md)、[传输契约](docs/transport-extensions.md)、[安全说明](SECURITY.md)及[第三方声明](THIRD_PARTY_NOTICES.md)。构建与测试脚本位于 `scripts/`。
+参见 [发行说明](docs/RELEASE-NOTES-v1.2.5.md)、[工具清单](docs/tools.md)、[管理 API](docs/management-api.md)、[传输契约](docs/transport-extensions.md)、[安全说明](SECURITY.md)及[第三方声明](THIRD_PARTY_NOTICES.md)。构建与测试脚本位于 `scripts/`。
 
 LDC 原创代码采用 MIT 许可证，版权归 Venpenmen 所有。保留上游及第三方许可声明。

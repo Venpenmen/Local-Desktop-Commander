@@ -10,7 +10,7 @@ $destination = Join-Path $project 'dist\LocalDC-Setup-win-x64'
 $exe = Join-Path $destination 'LocalDC-Setup.exe'
 
 if (!$PayloadZip) {
-    $defaultZip = Join-Path $project 'dist\v1.2.4-rc\LDC-v1.2.4-Windows-x64.zip'
+    $defaultZip = Join-Path $project 'dist\v1.2.5-rc\LDC-v1.2.5-Windows-x64.zip'
     if (Test-Path -LiteralPath $defaultZip -PathType Leaf) { $PayloadZip = $defaultZip }
 }
 

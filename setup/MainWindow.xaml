@@ -1,7 +1,8 @@
 <Window x:Class="LocalDC.Setup.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Local Desktop Commander 安装与维护向导 v1.2.4"
+        Title="Local Desktop Commander 安装与维护向导 v1.2.5"
+        Icon="pack://application:,,,/assets/icons/LDC_WitherStorm_Pixel.ico"
         Height="680" Width="780" MinHeight="600" MinWidth="700"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource PageBackground}"
@@ -150,7 +151,7 @@
                             <Button Grid.Column="1" Content="浏览..." Width="82" Height="30" Margin="8,0,0,0" Click="BrowseInstallTarget_Click"/>
                         </Grid>
 
-                        <CheckBox x:Name="UseEmbeddedInstallCheck" Content="使用内置 v1.2.4 发行包（无需单独下载 ZIP 与填写 SHA-256）"
+                        <CheckBox x:Name="UseEmbeddedInstallCheck" Content="使用内置 v1.2.5 发行包（无需单独下载 ZIP 与填写 SHA-256）"
                                   Margin="0,0,0,8" Checked="PayloadMode_Changed" Unchecked="PayloadMode_Changed"/>
                         <StackPanel x:Name="ExternalInstallPanel">
                             <TextBlock Text="发行包 ZIP 路径" FontWeight="SemiBold" Margin="0,0,0,4"/>
@@ -221,7 +222,7 @@
                         <TextBox x:Name="UpgradeTargetBox" Height="30"/>
                         <Button Grid.Column="1" Content="浏览..." Width="82" Height="30" Margin="8,0,0,0" Click="BrowseUpgradeTarget_Click"/>
                     </Grid>
-                    <CheckBox x:Name="UseEmbeddedUpgradeCheck" Content="使用内置 v1.2.4 发行包直接升级（取消勾选可选择外部 ZIP）"
+                    <CheckBox x:Name="UseEmbeddedUpgradeCheck" Content="使用内置 v1.2.5 发行包直接升级（取消勾选可选择外部 ZIP）"
                               Margin="0,0,0,10" Checked="PayloadMode_Changed" Unchecked="PayloadMode_Changed"/>
                     <StackPanel x:Name="ExternalUpgradePanel">
                         <TextBlock Text="新版发行包 ZIP 路径" FontWeight="SemiBold" Margin="0,0,0,4"/>
