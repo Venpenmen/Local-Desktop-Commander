@@ -598,49 +598,106 @@ function Invoke-LdcWorker {
     } catch {
         Write-Host ('启动入口失败：' + $_.Exception.Message)
     } finally {
-        Write-LdcJson $outcome @{version=$version.Id; mode=$RunMode; exitCode=[int]$code; utc=[datetime]::UtcNow.ToString('o')}
+        $workerBirth = 0L
+        try {
+            $selfProc = Get-LdcProcess $PID
+            if ($selfProc) { $workerBirth = [long](Get-LdcBirth $selfProc) }
+        } catch { }
+        Write-LdcJson $outcome @{
+            token = $LaunchToken
+            version = $version.Id
+            mode = $RunMode
+            exitCode = [int]$code
+            workerPid = [int]$PID
+            workerBirth = $workerBirth
+            utc = [datetime]::UtcNow.ToString('o')
+        }
         Write-LdcEvent 'worker-exit' $version.Id $RunMode 0 $code
     }
     if ($code -ne 0) {
         Write-Host "退出码 $code。诊断见 $($version.LogFile)。认证失败时核对现有密钥、所属组织及权限。可在菜单 9 回滚。"
         $skipPause = [Console]::IsInputRedirected
-        if (!$skipPause) {
-            $stopFlagPath = Join-Path $script:DataDir 'stop-requested.json'
-            if (Test-Path -LiteralPath $stopFlagPath -PathType Leaf) {
-                try {
-                    $stopFlag = Read-LdcJson $stopFlagPath
-                    if ($stopFlag -and $stopFlag.utc) {
-                        $flagUtc = [datetime]::Parse([string]$stopFlag.utc).ToUniversalTime()
-                        if (([datetime]::UtcNow - $flagUtc).TotalSeconds -le 30) { $skipPause = $true }
-                    }
-                } catch { }
-            }
+        $tokenStopFlag = Join-Path $script:DataDir ("stop-requested-$LaunchToken.json")
+        if (Test-Path -LiteralPath $tokenStopFlag -PathType Leaf) {
+            try {
+                $stopFlag = Read-LdcJson $tokenStopFlag
+                if ($stopFlag -and $stopFlag.token -ceq $LaunchToken -and $stopFlag.utc) {
+                    $flagUtc = [datetime]::Parse([string]$stopFlag.utc).ToUniversalTime()
+                    if (([datetime]::UtcNow - $flagUtc).TotalSeconds -le 60) { $skipPause = $true }
+                }
+            } catch { }
+            try { Remove-Item -LiteralPath $tokenStopFlag -Force -ErrorAction SilentlyContinue } catch { }
         }
+        # Best-effort sweep of expired token-scoped stop markers older than 60s.
+        try {
+            $expireBefore = [datetime]::UtcNow.AddSeconds(-60)
+            foreach ($oldFlag in (Get-ChildItem -LiteralPath $script:DataDir -Filter 'stop-requested-*.json' -File -ErrorAction SilentlyContinue)) {
+                if ($oldFlag.LastWriteTimeUtc -lt $expireBefore) {
+                    Remove-Item -LiteralPath $oldFlag.FullName -Force -ErrorAction SilentlyContinue
+                }
+            }
+        } catch { }
         if ($script:Instance.transport -eq 'openai' -and !$skipPause) { $null = Read-Host '按 Enter 关闭启动窗口' }
     }
     return $code
 }
 
 function Clear-LdcStaleLaunchWrappers {
-    param([switch]$FinishedOnly)
     try {
         $allProcs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
         if ($allProcs.Count -eq 0) { return }
+        $activePendingPid = 0
+        $activePendingToken = ''
+        $pending = Read-LdcJson $script:PendingPath
+        if (Test-LdcPending $pending) {
+            $activePendingPid = [int]$pending.pid
+            $activePendingToken = [string]$pending.token
+        }
         $wrappers = @($allProcs | Where-Object {
-            $_.Name -ieq 'powershell.exe' -and $_.ProcessId -ne $PID -and $_.CommandLine -and
-            $_.CommandLine.IndexOf($script:ManagerFile, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and
-            $_.CommandLine -match '(?i)-Action\s+"?Launch'
+            $_.Name -ieq 'powershell.exe' -and $_.ProcessId -ne $PID -and
+            $_.ExecutablePath -eq $script:Shell -and $_.CommandLine
         })
         foreach ($w in $wrappers) {
-            if ($FinishedOnly) {
-                $tokenMatch = [regex]::Match($w.CommandLine, '(?i)-Token\s+"?([a-f0-9]{32})"?')
-                if (!$tokenMatch.Success) { continue }
-                $outcomePath = Join-Path $script:DataDir ("launch-$($tokenMatch.Groups[1].Value).json")
-                if (!(Test-Path -LiteralPath $outcomePath -PathType Leaf)) { continue }
-            }
+            $tokens = @()
+            try { $tokens = @(Get-LdcTokens $w.CommandLine) } catch { continue }
+            $fileArg = Get-LdcFlag $tokens '-File'
+            $actionArg = Get-LdcFlag $tokens '-Action'
+            $tok = Get-LdcFlag $tokens '-Token'
+            if ($fileArg -ne $script:ManagerFile -or $actionArg -ne 'Launch' -or $tok -notmatch '^[a-f0-9]{32}$') { continue }
+            if (($activePendingPid -gt 0 -and [int]$w.ProcessId -eq $activePendingPid) -or
+                ($activePendingToken -and $tok -ceq $activePendingToken)) { continue }
+
+            $outcomePath = Join-Path $script:DataDir ("launch-$tok.json")
+            if (!(Test-Path -LiteralPath $outcomePath -PathType Leaf)) { continue }
+            $outcome = $null
+            try { $outcome = Read-LdcJson $outcomePath } catch { continue }
+            if (!$outcome) { continue }
+            if ($outcome.PSObject.Properties['token'] -and $outcome.token -and $outcome.token -cne $tok) { continue }
+
+            $birth = 0L
+            try { $birth = [long](Get-LdcBirth $w) } catch { continue }
+            if ($outcome.PSObject.Properties['workerPid'] -and $outcome.workerPid -and [int]$outcome.workerPid -gt 0 -and
+                [int]$outcome.workerPid -ne [int]$w.ProcessId) { continue }
+            if ($outcome.PSObject.Properties['workerBirth'] -and $outcome.workerBirth -and [long]$outcome.workerBirth -gt 0 -and
+                [long]$outcome.workerBirth -ne $birth) { continue }
+
             $children = @($allProcs | Where-Object { $_.ParentProcessId -eq $w.ProcessId })
-            $nonConhost = @($children | Where-Object { $_.Name -ine 'conhost.exe' })
-            if ($nonConhost.Count -gt 0) { continue }
+            if (@($children | Where-Object { $_.Name -ine 'conhost.exe' }).Count -gt 0) { continue }
+
+            # Final identity and child-process re-check immediately before terminating.
+            $recheck = Get-LdcProcess ([int]$w.ProcessId)
+            if (!$recheck -or $recheck.ExecutablePath -ne $script:Shell) { continue }
+            $reBirth = 0L
+            try { $reBirth = [long](Get-LdcBirth $recheck) } catch { continue }
+            if ($reBirth -ne $birth) { continue }
+            $reTokens = @()
+            try { $reTokens = @(Get-LdcTokens $recheck.CommandLine) } catch { continue }
+            if ((Get-LdcFlag $reTokens '-File') -ne $script:ManagerFile -or
+                (Get-LdcFlag $reTokens '-Action') -ne 'Launch' -or
+                (Get-LdcFlag $reTokens '-Token') -cne $tok) { continue }
+            $reChildren = @(Get-CimInstance Win32_Process -Filter ("ParentProcessId=" + [int]$w.ProcessId) -ErrorAction SilentlyContinue)
+            if (@($reChildren | Where-Object { $_.Name -ine 'conhost.exe' }).Count -gt 0) { continue }
+
             try {
                 Stop-Process -Id ([int]$w.ProcessId) -Force -ErrorAction SilentlyContinue
             } catch { }
@@ -721,13 +778,12 @@ function Start-LdcTarget {
 
 function Stop-LdcInstance {
     param($Observed)
-    $stopFlagPath = Join-Path $script:DataDir 'stop-requested.json'
     if ($Observed.State -eq 'stopped') {
         if (Test-LdcPending (Read-LdcJson $script:PendingPath)) {
             Write-Host '启动窗口仍在等待凭据或 PID 生成。请在启动窗口取消，然后复查状态。'
             return 1
         }
-        Clear-LdcStaleLaunchWrappers -FinishedOnly
+        Clear-LdcStaleLaunchWrappers
         Write-Host '服务未运行。'
         return 0
     }
@@ -740,21 +796,31 @@ function Stop-LdcInstance {
             $current.Birth -ne $Observed.Birth -or $current.Version.Id -ne $Observed.Version.Id) {
             throw '拒绝停止：进程身份或状态已变化。'
         }
-        try {
-            Write-LdcJson $stopFlagPath @{ utc = [datetime]::UtcNow.ToString('o'); pid = $Observed.Pid }
-        } catch { }
+        $pending = Read-LdcJson $script:PendingPath
+        if ($pending -and $pending.token -match '^[a-f0-9]{32}$') {
+            $tokenStopFlag = Join-Path $script:DataDir ("stop-requested-$($pending.token).json")
+            try {
+                Write-LdcJson $tokenStopFlag @{
+                    token = [string]$pending.token
+                    workerPid = if ($pending.pid) { [int]$pending.pid } else { 0 }
+                    targetPid = [int]$Observed.Pid
+                    utc = [datetime]::UtcNow.ToString('o')
+                }
+            } catch { }
+        }
         & (Join-Path $env:SystemRoot 'System32\taskkill.exe') /PID $owned.Id /T /F | ForEach-Object { Write-Host $_ }
         if ($LASTEXITCODE -ne 0) { throw '停止失败，请用状态入口核验。' }
         if (!$owned.WaitForExit(6000)) { throw '停止后进程仍存活，拒绝继续切换。' }
         if ((Get-LdcObservation).State -ne 'stopped') { throw '停止后另有项目隧道出现，拒绝继续切换。' }
         Write-LdcEvent 'stopped' $Observed.Version.Id $Observed.Mode $Observed.Pid
-        $waitDeadline = [datetime]::UtcNow.AddMilliseconds(800)
-        while ([datetime]::UtcNow -lt $waitDeadline) {
+        $waitDeadline = [datetime]::UtcNow.AddMilliseconds(1000)
+        $targetTok = if ($pending -and $pending.token -match '^[a-f0-9]{32}$') { [string]$pending.token } else { '' }
+        while ($targetTok -and [datetime]::UtcNow -lt $waitDeadline) {
             Start-Sleep -Milliseconds 150
             $remaining = @(Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -ErrorAction SilentlyContinue | Where-Object {
                 $_.ProcessId -ne $PID -and $_.CommandLine -and
                 $_.CommandLine.IndexOf($script:ManagerFile, [StringComparison]::OrdinalIgnoreCase) -ge 0 -and
-                $_.CommandLine -match '(?i)-Action\s+"?Launch'
+                $_.CommandLine.IndexOf($targetTok, [StringComparison]::OrdinalIgnoreCase) -ge 0
             })
             if ($remaining.Count -eq 0) { break }
         }
@@ -762,11 +828,6 @@ function Stop-LdcInstance {
         Write-Host "已确认 PID $($Observed.Pid) 退出。"
         return 0
     } finally {
-        try {
-            if (Test-Path -LiteralPath $stopFlagPath -PathType Leaf) {
-                Remove-Item -LiteralPath $stopFlagPath -Force -ErrorAction SilentlyContinue
-            }
-        } catch { }
         $owned.Dispose()
     }
 }
@@ -857,6 +918,33 @@ function Get-LdcEngineProcessState {
 function Test-LdcEngineProcessAlive {
     param([int]$ProcessId,[string]$BirthUtc)
     return ((Get-LdcEngineProcessState $ProcessId $BirthUtc) -eq 'alive')
+}
+
+function Test-LdcSessionHasCalls {
+    param([string]$CurrentPath, [string]$ArchivePath)
+    $hasCalls = $false
+    $totalBytes = 0L
+    foreach ($p in @($CurrentPath, $ArchivePath)) {
+        if (!$p -or !(Test-Path -LiteralPath $p -PathType Leaf)) { continue }
+        try {
+            $fi = [IO.FileInfo]::new($p)
+            $len = [long]$fi.Length
+            $totalBytes += $len
+            if ($hasCalls) { continue }
+            if ($len -gt 8192) {
+                $hasCalls = $true
+            } elseif ($len -gt 0) {
+                $rawText = [IO.File]::ReadAllText($p, [Text.Encoding]::UTF8)
+                if ($rawText -match '"(?:tool_name|request_id|execution_id)"\s*:\s*"[^"]+"') {
+                    $hasCalls = $true
+                }
+            }
+        } catch {
+            # Fail safe: treat unreadable file as having calls so it is not archived prematurely.
+            $hasCalls = $true
+        }
+    }
+    return [pscustomobject]@{ HasCalls = $hasCalls; TotalBytes = $totalBytes }
 }
 
 function Get-LdcTraceQuery {
@@ -1007,29 +1095,19 @@ function Get-LdcTraceQuery {
                     try { $stateCheck = Get-LdcEngineProcessState $evPid $birthUtc } catch { $stateCheck = 'unknown' }
                     if ($stateCheck -eq 'alive' -or $stateCheck -eq 'unknown') { continue }
 
-                    $hasCalls = $false
-                    try {
-                        if ($evFile.Length -gt 8192) {
-                            $hasCalls = $true
-                        } else {
-                            $rawText = [IO.File]::ReadAllText($evFile.FullName, [Text.Encoding]::UTF8)
-                            if ($rawText -match '"(?:tool_name|request_id|execution_id)"\s*:\s*"[^"]+"') {
-                                $hasCalls = $true
-                            }
-                        }
-                    } catch {
-                        # Fail safe: treat unreadable file as having calls so it is not archived prematurely.
-                        $hasCalls = $true
-                    }
+                    $rotFile = Join-Path $dir ("events.$evKey.1.jsonl")
+                    $sessionInfo = Test-LdcSessionHasCalls -CurrentPath $evFile.FullName -ArchivePath $rotFile
+                    $hasCalls = [bool]$sessionInfo.HasCalls
+                    $sessionBytes = [long]$sessionInfo.TotalBytes
 
                     $shouldArchive = $false
                     if ($hasCalls) {
                         if ($callKept -lt $minCallKeep) {
                             $callKept++
-                            $callKeptBytes += [long]$evFile.Length
-                        } elseif ($callKept -lt $maxCallKeep -and $evFile.LastWriteTimeUtc -ge $maxCallAgeUtc -and ($callKeptBytes + [long]$evFile.Length) -le $maxCallBytes) {
+                            $callKeptBytes += $sessionBytes
+                        } elseif ($callKept -lt $maxCallKeep -and $evFile.LastWriteTimeUtc -ge $maxCallAgeUtc -and ($callKeptBytes + $sessionBytes) -le $maxCallBytes) {
                             $callKept++
-                            $callKeptBytes += [long]$evFile.Length
+                            $callKeptBytes += $sessionBytes
                         } elseif ($evFile.LastWriteTimeUtc -le $archiveThresholdUtc) {
                             $shouldArchive = $true
                         }
@@ -1042,7 +1120,9 @@ function Get-LdcTraceQuery {
                     }
 
                     if (!$shouldArchive) { continue }
+                    Assert-LdcPlainPath $archiveDir
                     $null = [IO.Directory]::CreateDirectory($archiveDir)
+                    Assert-LdcPlainPath $archiveDir
                     foreach ($moveName in @("events.$evKey.jsonl", "events.$evKey.1.jsonl", "active.$evKey.json")) {
                         $srcMove = Join-Path $dir $moveName
                         if (Test-Path -LiteralPath $srcMove -PathType Leaf) {
@@ -1052,6 +1132,7 @@ function Get-LdcTraceQuery {
                                 if ([IO.File]::Exists($dstMove)) {
                                     $dstMove = Join-Path $archiveDir ("$moveName." + [guid]::NewGuid().ToString('N').Substring(0, 8))
                                 }
+                                Assert-LdcPlainPath $dstMove
                                 [IO.File]::Move($srcMove, $dstMove)
                             } catch { }
                         }
@@ -1088,7 +1169,40 @@ function Get-LdcTraceQuery {
         }
         $sortedKeys = @($pidGroups.Keys | Sort-Object -Property @{ Expression = { $pidGroups[$_].latest } } -Descending)
         if ($sinceSeq -eq 0 -and !$usePerEngineCursor -and $sortedKeys.Count -gt 12) {
-            $sortedKeys = @($sortedKeys[0..11])
+            # Prioritize live/unknown engines and sessions with real tool calls so empty sessions never evict them.
+            $priorityKeys = New-Object System.Collections.Generic.List[string]
+            $emptyKeys = New-Object System.Collections.Generic.List[string]
+            foreach ($k in $sortedKeys) {
+                $isPriority = $false
+                $evPid = [int](($k -split '_')[0])
+                $activeMatch = Join-Path $dir ("active.$k.json")
+                $birthUtc = ''
+                if (Test-Path -LiteralPath $activeMatch -PathType Leaf) {
+                    try {
+                        $aSnap = Read-LdcJson $activeMatch
+                        if ($aSnap -and $aSnap.engine_birth_utc) { $birthUtc = [string]$aSnap.engine_birth_utc }
+                    } catch { }
+                }
+                $st = 'dead'
+                try { $st = Get-LdcEngineProcessState $evPid $birthUtc } catch { $st = 'unknown' }
+                if ($st -eq 'alive' -or $st -eq 'unknown') {
+                    $isPriority = $true
+                } else {
+                    $si = Test-LdcSessionHasCalls -CurrentPath $pidGroups[$k].current -ArchivePath $pidGroups[$k].archive
+                    if ($si.HasCalls) { $isPriority = $true }
+                }
+                if ($isPriority) { $priorityKeys.Add($k) } else { $emptyKeys.Add($k) }
+            }
+            $selected = New-Object System.Collections.Generic.List[string]
+            foreach ($k in $priorityKeys) {
+                if ($selected.Count -ge 12) { break }
+                $selected.Add($k)
+            }
+            foreach ($k in $emptyKeys) {
+                if ($selected.Count -ge 12) { break }
+                $selected.Add($k)
+            }
+            $sortedKeys = $selected.ToArray()
         }
         foreach ($k in $sortedKeys) {
             if ($pidGroups[$k].archive) { $sourceFiles.Add($pidGroups[$k].archive) }

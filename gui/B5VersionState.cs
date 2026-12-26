@@ -116,11 +116,33 @@ public sealed record PublishedRelease(string Tag, string Name, string Url, strin
 {
     public string Category => Prerelease ? "预发布版本" : "正式版";
 }
+public sealed class B5ReleaseCheckException : Exception
+{
+    public int Attempts { get; }
+    public bool TimedOut { get; }
+    public B5ReleaseCheckException(string message, int attempts, bool timedOut, Exception? inner = null)
+        : base(message, inner)
+    {
+        Attempts = attempts;
+        TimedOut = timedOut;
+    }
+}
+
 public static class B5ReleaseFeed
 {
     private static readonly Uri Endpoint = new("https://api.github.com/repos/Venpenmen/Local-Desktop-Commander/releases?per_page=8");
-    public static async Task<IReadOnlyList<PublishedRelease>> CheckAsync(CancellationToken cancel)
+    private static readonly TimeSpan TotalTimeout = TimeSpan.FromSeconds(18);
+    private static readonly TimeSpan MinRetryRemaining = TimeSpan.FromSeconds(5);
+
+    public static Task<IReadOnlyList<PublishedRelease>> CheckAsync(CancellationToken cancel)
+        => CheckFromUriAsync(Endpoint, cancel, TotalTimeout);
+
+    public static async Task<IReadOnlyList<PublishedRelease>> CheckFromUriAsync(Uri endpoint, CancellationToken cancel, TimeSpan totalTimeout)
     {
+        using var totalCts = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        totalCts.CancelAfter(totalTimeout);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+
         using var handler = new SocketsHttpHandler
         {
             UseProxy = true,
@@ -128,81 +150,138 @@ public static class B5ReleaseFeed
             AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
             ConnectTimeout = TimeSpan.FromSeconds(8)
         };
-        using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
+        using var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
 
         HttpResponseMessage? res = null;
-        for (var attempt = 0; attempt < 2; attempt++)
-        {
-            try
-            {
-                using var req = new HttpRequestMessage(HttpMethod.Get, Endpoint);
-                req.Headers.UserAgent.ParseAdd("LocalDC-GUI/1.2.5 (release-check)");
-                req.Headers.Accept.ParseAdd("application/vnd.github+json");
-                res = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancel);
-                if (!res.IsSuccessStatusCode && attempt == 0 &&
-                    res.StatusCode != HttpStatusCode.Forbidden &&
-                    res.StatusCode != HttpStatusCode.NotFound &&
-                    (int)res.StatusCode >= 500)
-                {
-                    res.Dispose();
-                    res = null;
-                    await Task.Delay(600, cancel);
-                    continue;
-                }
-                break;
-            }
-            catch (HttpRequestException ex) when (attempt == 0 &&
-                ex.StatusCode != HttpStatusCode.Forbidden &&
-                ex.StatusCode != HttpStatusCode.NotFound)
-            {
-                await Task.Delay(600, cancel);
-            }
-            catch (TaskCanceledException) when (attempt == 0 && !cancel.IsCancellationRequested)
-            {
-                await Task.Delay(600, cancel);
-            }
-        }
+        var attempts = 0;
+        var readingBody = false;
 
-        if (res is null) throw new HttpRequestException("无法连接 GitHub API。");
-        using var response = res;
-        response.EnsureSuccessStatusCode();
-        if (response.Content.Headers.ContentLength > 1024 * 1024) throw new InvalidDataException("发行元数据过大");
-        using var stream = await response.Content.ReadAsStreamAsync(cancel);
-        using var memory=new MemoryStream();
-        var chunk=new byte[8192];
-        int read;
-        while((read=await stream.ReadAsync(chunk,cancel))!=0)
+        try
         {
-            if(memory.Length+read>1024*1024)throw new InvalidDataException("发行元数据超过限制");
-            memory.Write(chunk,0,read);
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                attempts = attempt + 1;
+                try
+                {
+                    using var req = new HttpRequestMessage(HttpMethod.Get, endpoint);
+                    req.Headers.UserAgent.ParseAdd("LocalDC-GUI/1.2.5 (release-check)");
+                    req.Headers.Accept.ParseAdd("application/vnd.github+json");
+                    res = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, totalCts.Token);
+                    if (!res.IsSuccessStatusCode && attempt == 0 &&
+                        IsTransientStatusCode(res.StatusCode) &&
+                        (totalTimeout - sw.Elapsed) >= MinRetryRemaining)
+                    {
+                        res.Dispose();
+                        res = null;
+                        await Task.Delay(600, totalCts.Token);
+                        continue;
+                    }
+                    break;
+                }
+                catch (Exception ex) when (attempt == 0 &&
+                    !cancel.IsCancellationRequested &&
+                    !totalCts.IsCancellationRequested &&
+                    IsTransientError(ex) &&
+                    (totalTimeout - sw.Elapsed) >= MinRetryRemaining)
+                {
+                    await Task.Delay(600, totalCts.Token);
+                }
+            }
+
+            if (res is null) throw new B5ReleaseCheckException(DescribeError(new HttpRequestException("无法连接 GitHub API。"), attempts), attempts, false);
+            using var response = res;
+            response.EnsureSuccessStatusCode();
+            if (response.Content.Headers.ContentLength > 1024 * 1024) throw new InvalidDataException("发行元数据过大");
+
+            readingBody = true;
+            using var stream = await response.Content.ReadAsStreamAsync(totalCts.Token);
+            using var memory = new MemoryStream();
+            var chunk = new byte[8192];
+            int read;
+            while ((read = await stream.ReadAsync(chunk, totalCts.Token)) != 0)
+            {
+                if (memory.Length + read > 1024 * 1024) throw new InvalidDataException("发行元数据超过限制");
+                memory.Write(chunk, 0, read);
+            }
+            memory.Position = 0;
+            using var doc = await JsonDocument.ParseAsync(memory, cancellationToken: totalCts.Token);
+            if (doc.RootElement.ValueKind != JsonValueKind.Array) throw new InvalidDataException("发行列表格式错误");
+            var results = new List<PublishedRelease>();
+            foreach (var item in doc.RootElement.EnumerateArray().Take(8))
+            {
+                var tag = GuiState.Value(item, "tag_name");
+                var url = GuiState.Value(item, "html_url");
+                if (string.IsNullOrEmpty(tag) || tag.Length > 48 ||
+                   !Uri.TryCreate(url, UriKind.Absolute, out var parsed) ||
+                   parsed.Scheme != "https" || parsed.Host != "github.com" ||
+                   !parsed.AbsolutePath.StartsWith("/Venpenmen/Local-Desktop-Commander/releases/", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                var prerelease = GuiState.Value(item, "prerelease") == "True";
+                var published = DateTimeOffset.TryParse(GuiState.Value(item, "published_at"), out var time) ? time : DateTimeOffset.MinValue;
+                var notes = GuiState.Value(item, "body") ?? "";
+                if (notes.Length > 1200) notes = notes[..1200] + "…";
+                results.Add(new(tag, (GuiState.Value(item, "name") ?? tag)[..Math.Min((GuiState.Value(item, "name") ?? tag).Length, 100)],
+                    parsed.AbsoluteUri, notes, prerelease, published));
+            }
+            return results;
         }
-        memory.Position=0;
-        using var doc=await JsonDocument.ParseAsync(memory,cancellationToken:cancel);
-        if(doc.RootElement.ValueKind!=JsonValueKind.Array)throw new InvalidDataException("发行列表格式错误");
-        var results=new List<PublishedRelease>();
-        foreach(var item in doc.RootElement.EnumerateArray().Take(8))
+        catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
-            var tag=GuiState.Value(item,"tag_name");
-            var url=GuiState.Value(item,"html_url");
-            if(string.IsNullOrEmpty(tag) || tag.Length>48 ||
-               !Uri.TryCreate(url,UriKind.Absolute,out var parsed) ||
-               parsed.Scheme!="https" || parsed.Host!="github.com" ||
-               !parsed.AbsolutePath.StartsWith("/Venpenmen/Local-Desktop-Commander/releases/",StringComparison.OrdinalIgnoreCase))
-                continue;
-            var prerelease=GuiState.Value(item,"prerelease")=="True";
-            var published=DateTimeOffset.TryParse(GuiState.Value(item,"published_at"),out var time)?time:DateTimeOffset.MinValue;
-            var notes=GuiState.Value(item,"body") ?? "";
-            if(notes.Length>1200)notes=notes[..1200]+"…";
-            results.Add(new(tag,(GuiState.Value(item,"name")??tag)[..Math.Min((GuiState.Value(item,"name")??tag).Length,100)],
-                parsed.AbsoluteUri,notes,prerelease,published));
+            throw;
         }
-        return results;
+        catch (OperationCanceledException ex) when (totalCts.IsCancellationRequested)
+        {
+            var proxyHint = GetProxyHint();
+            var stage = readingBody
+                ? $"GitHub 返回响应后未能在规定时间内完成正文读取（总预算 {(int)totalTimeout.TotalSeconds} 秒，已尝试 {attempts} 次）。"
+                : $"连接或等待 GitHub 响应超时（总预算 {(int)totalTimeout.TotalSeconds} 秒，已尝试 {attempts} 次）。";
+            throw new B5ReleaseCheckException(stage + proxyHint, attempts, true, ex);
+        }
+        catch (B5ReleaseCheckException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw new B5ReleaseCheckException(DescribeError(ex, attempts), attempts, false, ex);
+        }
     }
-    public static string DescribeError(Exception ex)
+
+    private static bool IsTransientStatusCode(HttpStatusCode code) =>
+        code is HttpStatusCode.InternalServerError or HttpStatusCode.BadGateway or
+                HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout;
+
+    private static bool IsTransientError(Exception ex)
     {
+        if (ex is HttpRequestException hre && hre.StatusCode is { } sc)
+            return IsTransientStatusCode(sc);
+
+        Exception? cur = ex;
+        while (cur is not null)
+        {
+            if (cur is AuthenticationException or InvalidDataException)
+                return false;
+            if (cur is SocketException se)
+                return se.SocketErrorCode is SocketError.ConnectionReset or SocketError.ConnectionAborted or
+                       SocketError.TimedOut or SocketError.HostNotFound or SocketError.TryAgain or
+                       SocketError.NetworkUnreachable;
+            cur = cur.InnerException;
+        }
+        return false;
+    }
+
+    public static string DescribeError(Exception ex, int attempts = 1)
+    {
+        if (ex is B5ReleaseCheckException b5e)
+            return b5e.Message;
+
         var proxyHint = GetProxyHint();
-        if (ex is TaskCanceledException)
-            return $"连接或读取 GitHub 超时（15 秒，已自动重试 1 次）。{proxyHint}";
+        var attemptSuffix = attempts > 1 ? $"（已尝试 {attempts} 次）" : "";
+        if (ex is OperationCanceledException)
+            return $"查询已取消或超出等待时间{attemptSuffix}。{proxyHint}";
+
+        if (ex is InvalidDataException)
+            return $"GitHub 返回的发行数据格式异常或超出 1 MiB 限制。";
 
         if (ex is HttpRequestException hre)
         {
@@ -211,7 +290,7 @@ public static class B5ReleaseFeed
             if (hre.StatusCode is HttpStatusCode.NotFound)
                 return $"GitHub 发行接口返回 404（未找到仓库发行列表）。{proxyHint}";
             if (hre.StatusCode is { } code && (int)code >= 500)
-                return $"GitHub 服务暂不可用（HTTP {(int)code}）。请稍后重试。{proxyHint}";
+                return $"GitHub 服务暂不可用（HTTP {(int)code}）{attemptSuffix}。请稍后重试。{proxyHint}";
         }
 
         Exception? cur = ex;
@@ -229,12 +308,12 @@ public static class B5ReleaseFeed
                     SocketError.TimedOut => "网络连接超时",
                     _ => $"网络套接字错误（{se.SocketErrorCode}）"
                 };
-                return $"{detail}。{proxyHint}";
+                return $"{detail}{attemptSuffix}。{proxyHint}";
             }
             cur = cur.InnerException;
         }
 
-        return $"发行查询异常（{ex.GetType().Name}）。{proxyHint}";
+        return $"发行查询异常（{ex.GetType().Name}）{attemptSuffix}。{proxyHint}";
     }
 
     private static string GetProxyHint()
@@ -249,7 +328,10 @@ public static class B5ReleaseFeed
                     return "当前已启用系统代理，请确认代理运行正常。";
             }
         }
-        catch { }
+        catch
+        {
+            return "无法确认系统代理状态，请检查网络及代理设置。";
+        }
         return "当前未检测到系统代理，若网络受限请检查代理设置。";
     }
 

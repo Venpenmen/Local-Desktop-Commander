@@ -14,6 +14,7 @@ public partial class MainWindow
     private DateTimeOffset versionLastRead = DateTimeOffset.MinValue;
     private PublishedRelease? latestRelease;
     private CancellationTokenSource? packageCheckCancel;
+    private CancellationTokenSource? releaseCheckCts;
     private bool releaseChecking;
     private HashSet<string> lifecycleOperations = new(StringComparer.Ordinal);
     private string? stagedPackagePath;
@@ -52,6 +53,7 @@ public partial class MainWindow
             if(ReferenceEquals(args.Source,Pages) && Pages.SelectedIndex==4)
                 await RefreshVersions(true);
         };
+        Closed += (_,_) => { try { releaseCheckCts?.Cancel(); } catch { } };
     }
     private void VersionDetails_Changed(object sender,RoutedEventArgs e)
     {
@@ -192,9 +194,11 @@ public partial class MainWindow
         latestRelease=null;
         VersionOpenRelease.IsEnabled=false;
         VersionReleaseStatus.Text="正在只读查询 GitHub 官方发行版…";
+        using var cts=new CancellationTokenSource();
+        releaseCheckCts=cts;
         try
         {
-            var releases=await B5ReleaseFeed.CheckAsync(CancellationToken.None);
+            var releases=await B5ReleaseFeed.CheckAsync(cts.Token);
             if(closing)return;
             latestRelease=releases.OrderByDescending(x=>x.PublishedAt).FirstOrDefault();
             if(latestRelease is null)
@@ -212,12 +216,16 @@ public partial class MainWindow
                 VersionOpenRelease.IsEnabled=true;
             }
         }
+        catch(OperationCanceledException) when (closing)
+        {
+            // Window is closing; cancel quietly.
+        }
         catch(Exception ex)
         {
             if(!closing)VersionReleaseStatus.Text="发行查询不可用：" + B5ReleaseFeed.DescribeError(ex) +
                 " 可直接再次点击「检查发行更新」重试；没有修改配置。";
         }
-        finally{releaseChecking=false;}
+        finally{releaseCheckCts=null;releaseChecking=false;}
     }
     private void VersionOpenRelease_Click(object sender,RoutedEventArgs e)
     {
