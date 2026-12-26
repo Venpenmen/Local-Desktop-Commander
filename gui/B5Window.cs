@@ -214,8 +214,8 @@ public partial class MainWindow
         }
         catch(Exception ex)
         {
-            if(!closing)VersionReleaseStatus.Text="发行查询不可用：" + ex.GetType().Name +
-                "。请检查网络及代理；没有修改配置。";
+            if(!closing)VersionReleaseStatus.Text="发行查询不可用：" + B5ReleaseFeed.DescribeError(ex) +
+                " 可直接再次点击「检查发行更新」重试；没有修改配置。";
         }
         finally{releaseChecking=false;}
     }

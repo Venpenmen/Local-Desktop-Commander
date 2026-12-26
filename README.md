@@ -4,6 +4,13 @@
 
 Local Desktop Commander (LDC) connects **ChatGPT, Gemini, and Claude** to Windows file and terminal tools through MCP (Model Context Protocol). Read projects, edit files, run commands and tests from AI conversations, and inspect tool activity in the GUI. Tools execute on your computer; requested file contents and command results are returned to the AI client.
 
+## Highlights in v1.2.5
+
+- **Unified Wither Storm Pixel Icon:** Finalized 7-size `LDC_WitherStorm_Pixel.ico` applied across `LocalDC.Gui.exe`, window/taskbar icons, All-in-One `LocalDC-Setup.exe`, and Desktop/Start Menu shortcuts with post-upgrade Windows `SHChangeNotify` icon-cache refresh.
+- **Smart Observability Auto-Archiving:** Exited empty start/stop logs keep only the 2 newest files while sessions with tool calls keep at least the 4 newest (up to 12 within 7 days / 4 MiB).
+- **Release Check Diagnostics & Retry:** System-proxy aware GitHub release checks with 1 transient retry and clear DNS/TLS/timeout/rate-limit diagnostics.
+- **Stale Launch Wrapper Cleanup:** Stops skip `Read-Host` pauses and safely reap leftover same-instance `LDC.ps1 -Action Launch` wrappers with zero business child processes.
+
 ## Highlights in v1.2.4
 
 - **All-in-One Graphical Installer (`LocalDC-Setup-v1.2.4-x64.exe`):** Single-file WPF wizard bundling the full v1.2.4 release package and its pinned SHA-256 (no separate ZIP download or manual extraction required), with System/Light/Dark themes covering Fresh/Restore Install, Repair/Add-Provider, Offline Upgrade, and Safe Uninstall (instance-scoped shortcuts). First-time dependency installation still requires Node.js 20+ and npm package availability.
@@ -39,7 +46,7 @@ Start with Files + Restricted. **Terminal commands run as the current Windows us
 ## Migration and upgrades
 
 - **v1.0.0 / v1.0.1:** Stop the old instance and run the new package's `Migrate-LDC-GUI.cmd`.
-- **v1.1.1 / v1.2.0 / v1.2.1 / v1.2.2 / v1.2.3 → v1.2.4:** Stop all channels and the GUI, then upgrade using either `LocalDC-Setup-v1.2.4-x64.exe` (**Offline Upgrade** tab, built-in package enabled by default) or `Upgrade-Existing-LDC-GUI.cmd` from the extracted ZIP with its trusted SHA-256. Existing provider configs and DPAPI credentials are preserved.
+- **v1.1.1 / v1.2.0 / v1.2.1 / v1.2.2 / v1.2.3 / v1.2.4 → v1.2.5:** Stop all channels and the GUI, then upgrade using either `LocalDC-Setup-v1.2.5-x64.exe` (**Offline Upgrade** tab, built-in package enabled by default) or `Upgrade-Existing-LDC-GUI.cmd` from the extracted ZIP with its trusted SHA-256. Existing provider configs and DPAPI credentials are preserved.
 - **Maintenance:** `LDC-Manager.cmd` is the fallback TUI; `Update-LDC-GUI.cmd` handles compatible offline updates. The application version is distinct from the built-in engine ID `p6`. GUI release checking is read-only.
 
 ## Documentation
@@ -59,7 +66,7 @@ ChatGPT Auto starts one loopback relay (`management/relay.mjs`) with the bundled
 
 ## Known limitations
 
-Client eligibility depends on account and workspace. Network changes can disrupt HTTPS or tunnel connectivity. Optional Gemini / Claude HTTP proxies require Node.js with `http.setGlobalProxyFromEnv`. Cloudflare Quick hostnames change and do not support SSE. In-app online auto-download and auto-upgrade are planned for `v1.2.5` in the [roadmap](ROADMAP.md).
+Client eligibility depends on account and workspace. Network changes can disrupt HTTPS or tunnel connectivity. Optional Gemini / Claude HTTP proxies require Node.js with `http.setGlobalProxyFromEnv`. Cloudflare Quick hostnames change and do not support SSE. In-app online auto-download and auto-upgrade are planned for `v1.2.6` in the [roadmap](ROADMAP.md).
 
 ## Development and license
 

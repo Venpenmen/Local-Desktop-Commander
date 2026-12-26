@@ -1,6 +1,9 @@
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
+using System.Security.Authentication;
 using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -118,14 +121,53 @@ public static class B5ReleaseFeed
     private static readonly Uri Endpoint = new("https://api.github.com/repos/Venpenmen/Local-Desktop-Commander/releases?per_page=8");
     public static async Task<IReadOnlyList<PublishedRelease>> CheckAsync(CancellationToken cancel)
     {
-        using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-        using var req = new HttpRequestMessage(HttpMethod.Get,Endpoint);
-        req.Headers.UserAgent.ParseAdd("LocalDC-GUI/1.0 (release-check)");
-        req.Headers.Accept.ParseAdd("application/vnd.github+json");
-        using var res = await client.SendAsync(req,HttpCompletionOption.ResponseHeadersRead,cancel);
-        res.EnsureSuccessStatusCode();
-        if(res.Content.Headers.ContentLength>1024*1024)throw new InvalidDataException("发行元数据过大");
-        using var stream=await res.Content.ReadAsStreamAsync(cancel);
+        using var handler = new SocketsHttpHandler
+        {
+            UseProxy = true,
+            Proxy = WebRequest.DefaultWebProxy,
+            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate,
+            ConnectTimeout = TimeSpan.FromSeconds(8)
+        };
+        using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
+
+        HttpResponseMessage? res = null;
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            try
+            {
+                using var req = new HttpRequestMessage(HttpMethod.Get, Endpoint);
+                req.Headers.UserAgent.ParseAdd("LocalDC-GUI/1.2.5 (release-check)");
+                req.Headers.Accept.ParseAdd("application/vnd.github+json");
+                res = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancel);
+                if (!res.IsSuccessStatusCode && attempt == 0 &&
+                    res.StatusCode != HttpStatusCode.Forbidden &&
+                    res.StatusCode != HttpStatusCode.NotFound &&
+                    (int)res.StatusCode >= 500)
+                {
+                    res.Dispose();
+                    res = null;
+                    await Task.Delay(600, cancel);
+                    continue;
+                }
+                break;
+            }
+            catch (HttpRequestException ex) when (attempt == 0 &&
+                ex.StatusCode != HttpStatusCode.Forbidden &&
+                ex.StatusCode != HttpStatusCode.NotFound)
+            {
+                await Task.Delay(600, cancel);
+            }
+            catch (TaskCanceledException) when (attempt == 0 && !cancel.IsCancellationRequested)
+            {
+                await Task.Delay(600, cancel);
+            }
+        }
+
+        if (res is null) throw new HttpRequestException("无法连接 GitHub API。");
+        using var response = res;
+        response.EnsureSuccessStatusCode();
+        if (response.Content.Headers.ContentLength > 1024 * 1024) throw new InvalidDataException("发行元数据过大");
+        using var stream = await response.Content.ReadAsStreamAsync(cancel);
         using var memory=new MemoryStream();
         var chunk=new byte[8192];
         int read;
@@ -156,6 +198,61 @@ public static class B5ReleaseFeed
         }
         return results;
     }
+    public static string DescribeError(Exception ex)
+    {
+        var proxyHint = GetProxyHint();
+        if (ex is TaskCanceledException)
+            return $"连接或读取 GitHub 超时（15 秒，已自动重试 1 次）。{proxyHint}";
+
+        if (ex is HttpRequestException hre)
+        {
+            if (hre.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
+                return $"GitHub API 暂时受限（HTTP {(int)hre.StatusCode}，可能触发频率限制）。请稍后重试。{proxyHint}";
+            if (hre.StatusCode is HttpStatusCode.NotFound)
+                return $"GitHub 发行接口返回 404（未找到仓库发行列表）。{proxyHint}";
+            if (hre.StatusCode is { } code && (int)code >= 500)
+                return $"GitHub 服务暂不可用（HTTP {(int)code}）。请稍后重试。{proxyHint}";
+        }
+
+        Exception? cur = ex;
+        while (cur is not null)
+        {
+            if (cur is AuthenticationException)
+                return $"TLS 安全握手失败（常见于代理中断或证书拦截）。{proxyHint}";
+            if (cur is SocketException se)
+            {
+                var detail = se.SocketErrorCode switch
+                {
+                    SocketError.HostNotFound or SocketError.TryAgain => "DNS 解析失败，无法解析 api.github.com",
+                    SocketError.ConnectionRefused => "代理端口或远端服务器拒绝连接",
+                    SocketError.ConnectionReset or SocketError.ConnectionAborted => "连接被中断或重置（常见于代理波动）",
+                    SocketError.TimedOut => "网络连接超时",
+                    _ => $"网络套接字错误（{se.SocketErrorCode}）"
+                };
+                return $"{detail}。{proxyHint}";
+            }
+            cur = cur.InnerException;
+        }
+
+        return $"发行查询异常（{ex.GetType().Name}）。{proxyHint}";
+    }
+
+    private static string GetProxyHint()
+    {
+        try
+        {
+            var proxy = WebRequest.DefaultWebProxy;
+            if (proxy is not null && !proxy.IsBypassed(Endpoint))
+            {
+                var resolved = proxy.GetProxy(Endpoint);
+                if (resolved is not null && !string.Equals(resolved.Host, Endpoint.Host, StringComparison.OrdinalIgnoreCase))
+                    return "当前已启用系统代理，请确认代理运行正常。";
+            }
+        }
+        catch { }
+        return "当前未检测到系统代理，若网络受限请检查代理设置。";
+    }
+
     public static int CompareTags(string left,string right)
     {
         static (int[] Parts, string? Pre)? Parse(string tag)

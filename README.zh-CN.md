@@ -4,6 +4,13 @@
 
 Local Desktop Commander（LDC）让 **ChatGPT、Gemini 与 Claude** 通过 MCP（Model Context Protocol）使用 Windows 本机的文件与终端工具。你可以在 AI 对话中阅读项目、修改文件、执行命令和运行测试，并在 LDC 图形界面查看实际调用记录。工具在自己的电脑上运行；被请求的文件内容和执行结果会返回 AI 客户端。
 
+## v1.2.5 主要更新
+
+- **统一凋零风暴像素图标：** 定稿的 7 尺寸 `LDC_WitherStorm_Pixel.ico` 全面覆盖 `LocalDC.Gui.exe`、窗口/任务栏、All-in-One `LocalDC-Setup.exe` 与桌面/开始菜单快捷方式，升级后自动触发 Windows `SHChangeNotify` 刷新图标缓存。
+- **调用观测智能归档：** 优先归档纯启停空会话（保留最新 2 个），含工具调用会话保底保留最新 4 个（7 天内且 ≤ 4 MiB 最多保留 12 个）。
+- **检查发行更新诊断与重试：** 自动走系统代理并在瞬态故障时重试 1 次，明确区分 DNS、TLS、连接拒绝/重置、超时与 HTTP 限流。
+- **停止后清理残留启动包装进程：** 主动停止跳过 `Read-Host` 等待，兜底回收无业务子进程的同实例 `LDC.ps1 -Action Launch` 残留包装进程。
+
 ## v1.2.4 主要更新
 
 - **All-in-One 图形化安装向导（`LocalDC-Setup-v1.2.4-x64.exe`）：** 单文件自包含 WPF 向导，内置完整 v1.2.4 发行包及编译期钉死 SHA-256，无需额外下载或手动解压 ZIP；支持 **跟随系统 / 浅色 / 深色** 三态主题，提供 **全新安装 / 恢复安装、修复增配、离线升级、安全卸载** 四大功能（快捷方式按实例精确归属）。首次依赖安装仍需 Node.js 20+ 与 npm 依赖源。
@@ -39,7 +46,7 @@ Local Desktop Commander（LDC）让 **ChatGPT、Gemini 与 Claude** 通过 MCP�
 ## 迁移与升级
 
 - **v1.0.0 / v1.0.1：** 停止旧实例，使用新包的 `Migrate-LDC-GUI.cmd` 迁移；旧安装及加密凭据源保留。
-- **v1.1.1 / v1.2.0 / v1.2.1 / v1.2.2 / v1.2.3 → v1.2.4：** 停止所有通道与 GUI，可直接使用 `LocalDC-Setup-v1.2.4-x64.exe`（「离线升级」标签页，默认勾选内置包）完成升级；或解压 ZIP 后从**新包**运行 `Upgrade-Existing-LDC-GUI.cmd` 并提供可信 SHA-256。升级保留既有配置与 DPAPI 凭据。
+- **v1.1.1 / v1.2.0 / v1.2.1 / v1.2.2 / v1.2.3 / v1.2.4 → v1.2.5：** 停止所有通道与 GUI，可直接使用 `LocalDC-Setup-v1.2.5-x64.exe`（「离线升级」标签页，默认勾选内置包）完成升级；或解压 ZIP 后从**新包**运行 `Upgrade-Existing-LDC-GUI.cmd` 并提供可信 SHA-256。升级保留既有配置与 DPAPI 凭据。
 - **维护：** `LDC-Manager.cmd` 是备用 TUI；`Update-LDC-GUI.cmd` 用于兼容的离线更新。软件发行版本与内置引擎注册 ID `p6` 不同，GUI 发行检查目前仅查询信息。
 
 ## 使用文档
@@ -59,7 +66,7 @@ ChatGPT 自动模式随内置 `p6` Tunnel 启动一个本机中继（`management
 
 ## 已知限制
 
-平台接入权限因账户和工作空间而异。网络变化可能导致 HTTPS 或公网隧道故障。Gemini / Claude 独立 HTTP 代理要求 Node.js 支持 `http.setGlobalProxyFromEnv`。Cloudflare Quick 域名会变化且不支持 SSE。应用内在线自动下载与自动升级计划在 [路线图](ROADMAP.md) 的 `v1.2.5` 交付。
+平台接入权限因账户和工作空间而异。网络变化可能导致 HTTPS 或公网隧道故障。Gemini / Claude 独立 HTTP 代理要求 Node.js 支持 `http.setGlobalProxyFromEnv`。Cloudflare Quick 域名会变化且不支持 SSE。应用内在线自动下载与自动升级计划在 [路线图](ROADMAP.md) 的 `v1.2.6` 交付。
 
 ## 开发与许可证
 
